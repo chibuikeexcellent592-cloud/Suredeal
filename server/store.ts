@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { AccountingRecord, AdminAlert } from '../src/types.ts';
 import type { DatabaseState, PendingSignupVerification, StoredUser } from '../shared/dbTypes.ts';
@@ -14,12 +15,19 @@ import {
 
 export type { DatabaseState, PendingSignupVerification, StoredUser };
 
-const DATA_DIR = process.env.SUREDEAL_DATA_DIR
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+export const BUNDLED_DATA_DIR = path.resolve(process.cwd(), 'data');
+export const DATA_DIR = process.env.SUREDEAL_DATA_DIR
   ? path.resolve(process.env.SUREDEAL_DATA_DIR)
-  : path.resolve(process.cwd(), 'data');
+  : IS_SERVERLESS
+    ? path.join(os.tmpdir(), 'suredeal-data')
+    : BUNDLED_DATA_DIR;
+export const BUNDLED_UPLOADS_DIR = path.join(BUNDLED_DATA_DIR, 'uploads');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 const DB_PATH = path.join(DATA_DIR, 'suredeal-store.json');
 const BACKUP_DB_PATH = path.join(DATA_DIR, 'suredeal-store.backup.json');
+const BUNDLED_DB_PATH = path.join(BUNDLED_DATA_DIR, 'suredeal-store.json');
+const BUNDLED_BACKUP_DB_PATH = path.join(BUNDLED_DATA_DIR, 'suredeal-store.backup.json');
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -69,24 +77,37 @@ class StoreManager {
       if (!fs.existsSync(UPLOADS_DIR)) {
         fs.mkdirSync(UPLOADS_DIR, { recursive: true });
       }
-      for (const candidate of [DB_PATH, BACKUP_DB_PATH]) {
-        if (fs.existsSync(candidate)) {
-          try {
-            const raw = fs.readFileSync(candidate, 'utf8');
-            const parsed = JSON.parse(raw) as Partial<DatabaseState>;
-            const merged = this.mergeParsedState(parsed);
-            if (candidate === BACKUP_DB_PATH) {
-              this.persist(merged);
-            }
-            return merged;
-          } catch (readErr) {
-            console.error(`Failed to parse ${candidate}, checking fallback:`, readErr);
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load DB from disk, initializing fresh state:', err);
+    } catch (dirErr) {
+      console.warn('Unable to initialize writable data/uploads directory:', dirErr);
     }
+
+    const candidates: Array<{ file: string; shouldPersist: boolean }> = [
+      { file: DB_PATH, shouldPersist: false },
+      { file: BACKUP_DB_PATH, shouldPersist: true },
+    ];
+    if (DATA_DIR !== BUNDLED_DATA_DIR) {
+      candidates.push(
+        { file: BUNDLED_DB_PATH, shouldPersist: true },
+        { file: BUNDLED_BACKUP_DB_PATH, shouldPersist: true },
+      );
+    }
+
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate.file)) {
+          const raw = fs.readFileSync(candidate.file, 'utf8');
+          const parsed = JSON.parse(raw) as Partial<DatabaseState>;
+          const merged = this.mergeParsedState(parsed);
+          if (candidate.shouldPersist) {
+            this.persist(merged);
+          }
+          return merged;
+        }
+      } catch (readErr) {
+        console.error(`Failed to parse ${candidate.file}, checking fallback:`, readErr);
+      }
+    }
+
     const fresh = createInitialState();
     this.persist(fresh);
     return fresh;
@@ -150,16 +171,20 @@ class StoreManager {
   }
 
   private persist(nextState: DatabaseState): void {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      const serialized = JSON.stringify(nextState, null, 2);
+      const tmpPath = `${DB_PATH}.tmp`;
+      fs.writeFileSync(tmpPath, serialized, 'utf8');
+      fs.renameSync(tmpPath, DB_PATH);
+      const backupTmp = `${BACKUP_DB_PATH}.tmp`;
+      fs.writeFileSync(backupTmp, serialized, 'utf8');
+      fs.renameSync(backupTmp, BACKUP_DB_PATH);
+    } catch (err) {
+      console.warn('Unable to persist store to disk (continuing in memory):', err);
     }
-    const serialized = JSON.stringify(nextState, null, 2);
-    const tmpPath = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, serialized, 'utf8');
-    fs.renameSync(tmpPath, DB_PATH);
-    const backupTmp = `${BACKUP_DB_PATH}.tmp`;
-    fs.writeFileSync(backupTmp, serialized, 'utf8');
-    fs.renameSync(backupTmp, BACKUP_DB_PATH);
   }
 
   public get db(): DatabaseState {

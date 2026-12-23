@@ -96,10 +96,13 @@ export async function apiFetch<T>(
         // ignore event dispatch errors on ultra-legacy WebViews
       }
     }
+    const isApiRequest = url.includes('/api/');
     const errMsg =
       jsonValid && typeof data === 'object' && data !== null && 'error' in data
         ? String((data as { error: unknown }).error)
-        : `Request failed (${res.status})`;
+        : !jsonValid && res.status === 404 && isApiRequest
+          ? 'API endpoint not found (404). Verify the backend API server is deployed and reachable.'
+          : `Request failed (${res.status})`;
     throw new ApiError(errMsg, res.status);
   }
 
