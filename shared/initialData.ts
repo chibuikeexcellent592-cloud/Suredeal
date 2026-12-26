@@ -238,6 +238,7 @@ export function createInitialDatabaseState(
         'We’re currently performing scheduled maintenance. Please check back shortly.',
       footerTagline:
         'Premium digital tools marketplace — virtual SMS verification numbers, social media boosting, proxies, VPNs, and verified accounts with instant delivery and secure wallet payments.',
+      footerBgColor: '#132E63',
       smtpHost: '',
       smtpPort: 587,
       smtpUser: '',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, Megaphone, Send, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { copyText } from '../lib/api';
@@ -24,6 +24,7 @@ export function WelcomeAnnouncementModal({
 }: WelcomeAnnouncementModalProps) {
   const { user, catalog, notify, impersonatingFromAdmin } = useApp();
   const [open, setOpen] = useState(false);
+  const leftAtRef = useRef<number | null>(null);
 
   const settings = catalog?.settings;
   const siteName = settings?.siteName || 'SureDeal Store';
@@ -68,6 +69,44 @@ export function WelcomeAnnouncementModal({
     }
   }, [user, enabled, impersonatingFromAdmin, forceOpen]);
 
+  // Also reopen once whenever the user leaves the tab/app and returns
+  useEffect(() => {
+    if (forceOpen || !user || !enabled || impersonatingFromAdmin) return;
+    const markLeft = () => {
+      leftAtRef.current = Date.now();
+    };
+    const handleReturn = () => {
+      if (leftAtRef.current && Date.now() - leftAtRef.current >= 3000) {
+        leftAtRef.current = null;
+        clearWelcomeModalSeen();
+        setOpen(true);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        markLeft();
+      } else if (document.visibilityState === 'visible') {
+        handleReturn();
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        clearWelcomeModalSeen();
+        setOpen(true);
+      } else {
+        handleReturn();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', markLeft);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', markLeft);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [user, enabled, impersonatingFromAdmin, forceOpen]);
+
   const handleClose = () => {
     setOpen(false);
     if (forceOpen && onForceClose) {
@@ -103,7 +142,7 @@ export function WelcomeAnnouncementModal({
       aria-label={title}
     >
       <div
-        className="relative w-full max-w-sm sm:max-w-[400px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] p-6 sm:p-8 shadow-2xl text-center space-y-5"
+        className="animate-modal-pop relative w-full max-w-sm sm:max-w-[400px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-[28px] p-6 sm:p-8 shadow-2xl text-center space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <button

@@ -67,6 +67,9 @@ interface AppContextValue {
   impersonatingFromAdmin: { adminName: string; adminEmail: string; targetName: string } | null;
   startImpersonatingUser: (userId: string) => Promise<PublicUser>;
   exitImpersonation: () => Promise<void>;
+  legalModalTab: 'terms' | 'privacy' | null;
+  openLegal: (tab: 'terms' | 'privacy') => void;
+  closeLegal: () => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -143,6 +146,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [catalogLoading, setCatalogLoading] = useState(() => !readCachedCatalog());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [impersonationMeta, setImpersonationMeta] = useState<ImpersonationSessionInfo | null>(null);
+  const [legalModalTab, setLegalModalTab] = useState<'terms' | 'privacy' | null>(null);
+  const openLegal = useCallback((tab: 'terms' | 'privacy') => setLegalModalTab(tab), []);
+  const closeLegal = useCallback(() => setLegalModalTab(null), []);
   const [theme, setThemeState] = useState<'light' | 'dark'>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
@@ -455,7 +461,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (userId: string) => {
       const currentToken = getStoredToken();
       if (!currentToken || !user || user.role !== 'admin') {
-        throw new Error('Administrator session is required to open a live user account.');
+        throw new Error('Team session is required to open a live user account.');
       }
       const res = await apiFetch<{ token: string; user: PublicUser }>(
         `/api/admin/users/${encodeURIComponent(userId)}/impersonate`,
@@ -518,6 +524,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         impersonatingFromAdmin,
         startImpersonatingUser,
         exitImpersonation,
+        legalModalTab,
+        openLegal,
+        closeLegal,
       }}
     >
       {children}

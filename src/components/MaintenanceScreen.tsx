@@ -12,7 +12,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
-import { SiteFooter } from './SiteFooter';
+import { CompactFooter } from './CompactFooter';
 
 interface MaintenanceScreenProps {
   onAdminSignIn: () => void;
@@ -251,8 +251,7 @@ export function MaintenanceScreen({
         </div>
       </main>
       </div>
-
-      <SiteFooter />
+      <CompactFooter />
     </div>
   );
 }

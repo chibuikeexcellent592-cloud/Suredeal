@@ -6198,6 +6198,12 @@ export class SureDealStoreDO {
             s.maintenanceMessage = body.maintenanceMessage.trim();
           }
           if (typeof body.footerTagline === 'string') s.footerTagline = body.footerTagline.trim();
+          if (typeof body.footerBgColor === 'string') {
+            const hex = body.footerBgColor.trim();
+            if (!hex || /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) {
+              s.footerBgColor = hex || '#132E63';
+            }
+          }
           if (this.isMainAdminUser(currentUser) || currentUser.allowedAdminTab === 'settings') {
             if (typeof body.smtpHost === 'string') s.smtpHost = body.smtpHost.trim();
             if (typeof body.smtpPort === 'number' && Number.isFinite(body.smtpPort)) {

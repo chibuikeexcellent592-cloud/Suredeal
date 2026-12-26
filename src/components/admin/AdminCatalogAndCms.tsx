@@ -4052,6 +4052,7 @@ export function AdminCommsAndSettingsPanel({
       s.maintenanceMessage ??
       "We're currently performing scheduled maintenance. Please check back shortly. All wallet balances, receipts, and Vault credentials remain completely safe.",
     siteTagline: s.siteTagline ?? 'Trusted Digital Tools',
+    footerBgColor: s.footerBgColor ?? '#132E63',
     communityChannelEnabled: s.communityChannelEnabled ?? true,
     communityChannelPlatform: s.communityChannelPlatform ?? 'whatsapp',
     communityChannelTitle: s.communityChannelTitle ?? 'Join Our Community',
@@ -4176,6 +4177,7 @@ export function AdminCommsAndSettingsPanel({
     'maintenanceHeadline',
     'maintenanceMessage',
     'footerTagline',
+    'footerBgColor',
     'creatorName',
     'creatorUrl',
     'announcementBanner',
@@ -5902,6 +5904,84 @@ export function AdminCommsAndSettingsPanel({
                 }
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
               />
+            </div>
+            <div className="md:col-span-2 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-semibold">
+                  Footer Background Color (Any color, including White — text auto-adjusts)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setFormSettings({ ...formSettings, footerBgColor: '#132E63' })}
+                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Reset to Navy
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  type="color"
+                  aria-label="Pick footer background color"
+                  value={
+                    /^#[0-9a-f]{6}$/i.test((formSettings.footerBgColor || '').trim())
+                      ? (formSettings.footerBgColor || '#132E63').trim()
+                      : '#132E63'
+                  }
+                  onChange={(e) =>
+                    setFormSettings({ ...formSettings, footerBgColor: e.target.value.toUpperCase() })
+                  }
+                  className="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent cursor-pointer shrink-0 p-0.5"
+                />
+                <input
+                  type="text"
+                  maxLength={7}
+                  value={formSettings.footerBgColor || '#132E63'}
+                  onChange={(e) =>
+                    setFormSettings({ ...formSettings, footerBgColor: e.target.value })
+                  }
+                  placeholder="#132E63 or #FFFFFF"
+                  className="w-32 px-3 py-2 text-xs font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: 'Navy', hex: '#132E63' },
+                    { label: 'White', hex: '#FFFFFF' },
+                    { label: 'Soft Gray', hex: '#F8FAFC' },
+                    { label: 'Midnight', hex: '#0B1C3E' },
+                    { label: 'Royal Blue', hex: '#1D4ED8' },
+                    { label: 'Slate Dark', hex: '#0F172A' },
+                    { label: 'Black', hex: '#000000' },
+                    { label: 'Emerald', hex: '#064E3B' },
+                  ].map((swatch) => {
+                    const active =
+                      (formSettings.footerBgColor || '#132E63').trim().toUpperCase() === swatch.hex;
+                    return (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        onClick={() =>
+                          setFormSettings({ ...formSettings, footerBgColor: swatch.hex })
+                        }
+                        title={`${swatch.label} (${swatch.hex})`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-all ${
+                          active
+                            ? 'border-blue-600 ring-2 ring-blue-500/30 text-blue-700 dark:text-blue-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                        }`}
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-slate-300/90 shrink-0"
+                          style={{ backgroundColor: swatch.hex }}
+                        />
+                        <span>{swatch.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Shown on Landing Page, Marketplace, and Buy Number. Light colors like White automatically switch footer text and icons to dark slate for crisp readability.
+              </p>
             </div>
             <div className="md:col-span-2 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

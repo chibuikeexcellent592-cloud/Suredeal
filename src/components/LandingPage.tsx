@@ -316,7 +316,7 @@ export function LandingPage({
         <div className="max-w-7xl mx-auto px-5 sm:px-6 h-16 flex items-center justify-between gap-4">
           <a
             href="#top"
-            className="flex items-center gap-3 min-w-0 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink"
           >
             <BrandLogo
               logoUrl={settings?.siteLogoUrl}
@@ -324,7 +324,7 @@ export function LandingPage({
               size="md"
               shape="circle"
             />
-            <span className="font-display text-sm sm:text-base font-extrabold tracking-wide uppercase text-slate-900 dark:text-white">
+            <span className="font-display text-sm sm:text-base font-extrabold tracking-wide uppercase text-slate-900 dark:text-white truncate">
               <BrandNameText settings={settings} />
             </span>
           </a>

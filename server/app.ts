@@ -775,7 +775,7 @@ export function createApiApp(): express.Express {
         message: mailRes.delivered
           ? `We sent a 6-digit verification code to ${email}. Enter it below to activate your account.`
           : mailRes.error ||
-            'Email delivery could not be completed. Configure SMTP or Resend in Admin Settings, or ask Admin for support.',
+            'Email delivery could not be completed. Please try again or contact our team for support.',
       });
       return;
     }
@@ -5623,6 +5623,12 @@ export function createApiApp(): express.Express {
       s.maintenanceMessage = body.maintenanceMessage.trim();
     }
     if (typeof body.footerTagline === 'string') s.footerTagline = body.footerTagline.trim();
+    if (typeof body.footerBgColor === 'string') {
+      const hex = body.footerBgColor.trim();
+      if (!hex || /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) {
+        s.footerBgColor = hex || '#132E63';
+      }
+    }
     if (isMainAdminUser(req.currentUser!) || req.currentUser?.allowedAdminTab === 'settings') {
       if (typeof body.smtpHost === 'string') s.smtpHost = body.smtpHost.trim();
       if (typeof body.smtpPort === 'number' && Number.isFinite(body.smtpPort)) {

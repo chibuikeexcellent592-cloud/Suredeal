@@ -343,7 +343,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                 Service
               </label>
               {services.length > 6 && (
-                <div className="w-44 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#191B26] text-slate-900 dark:text-white focus-within:ring-2 focus-within:ring-blue-600">
+                <div className="w-36 sm:w-44 max-w-[58%] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#191B26] text-slate-900 dark:text-white focus-within:ring-2 focus-within:ring-blue-600">
                   <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <input
                     type="text"
@@ -397,8 +397,8 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
 
           {/* Bordered Summary Box: Payable Amount, Available Stock, Coupon + Wallet Balance Pill */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#161722] divide-y divide-slate-200/80 dark:divide-slate-800">
-            <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+            <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Payable Amount
                 </span>
@@ -580,7 +580,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                             </span>
                           ) : (
                             <>
-                              <span className="font-mono text-base font-bold text-slate-900 dark:text-white">
+                              <span className="font-mono text-base font-bold text-slate-900 dark:text-white break-all">
                                 {order.phoneNumber}
                               </span>
                               <button
@@ -589,7 +589,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                                   await copyText(order.phoneNumber);
                                   notify('Phone number copied', 'info');
                                 }}
-                                className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                                className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer shrink-0"
                                 aria-label="Copy phone number"
                               >
                                 <Copy className="w-3.5 h-3.5" />
@@ -599,7 +599,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {order.status === 'waiting' && (
                           <span
                             className={`inline-flex items-center gap-1 font-mono text-xs font-bold px-2.5 py-1 rounded-md border tabular-nums ${
@@ -672,12 +672,12 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
 
                     {order.status === 'received' && order.otpCode && (
                       <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span className="text-xs text-slate-500 dark:text-slate-400">
                               Code:
                             </span>
-                            <span className="font-mono text-lg font-bold text-blue-600 dark:text-blue-400">
+                            <span className="font-mono text-lg font-bold text-blue-600 dark:text-blue-400 break-all">
                               {order.otpCode}
                             </span>
                             <button
@@ -686,13 +686,13 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                                 await copyText(order.otpCode || '');
                                 notify('OTP code copied', 'info');
                               }}
-                              className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
+                              className="p-1.5 text-slate-400 hover:text-blue-600 cursor-pointer shrink-0"
                               aria-label="Copy OTP"
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
                             One-time code delivered
                           </span>
                         </div>

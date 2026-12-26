@@ -3,6 +3,7 @@ import { AdminPage } from './components/AdminPage';
 import { AuthView } from './components/AuthView';
 import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
 import { LandingPage } from './components/LandingPage';
+import { LegalModal } from './components/LegalModal';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { SeasonalOverlay } from './components/SeasonalEffects';
 import { ToastContainer } from './components/ToastContainer';
@@ -243,6 +244,7 @@ function AppRouter() {
       )}
       {!showMaintenanceScreen && <SeasonalOverlay />}
       {view !== 'admin' && !showMaintenanceScreen && <FloatingWhatsAppButton />}
+      <LegalModal />
       <ToastContainer />
     </>
   );

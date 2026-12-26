@@ -177,6 +177,7 @@ export interface PlatformSettings {
   maintenanceHeadline?: string;
   maintenanceMessage?: string;
   footerTagline: string;
+  footerBgColor?: string;
   smtpHost?: string;
   smtpPort?: number;
   smtpUser?: string;

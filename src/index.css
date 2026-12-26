@@ -189,13 +189,88 @@ html.no-flex-gap .flex.flex-col.gap-6 > * + * { margin-left: 0; margin-top: 1.5r
   animation: seasonal-fall var(--fall-duration, 14s) linear infinite;
 }
 
+@keyframes view-enter {
+  0% {
+    opacity: 0;
+    -webkit-transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-view-enter {
+  -webkit-animation: view-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: view-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modal-pop {
+  0% {
+    opacity: 0;
+    -webkit-transform: scale(0.95) translate3d(0, 8px, 0);
+    transform: scale(0.95) translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    -webkit-transform: scale(1) translate3d(0, 0, 0);
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-modal-pop {
+  -webkit-animation: modal-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modal-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button:not(:disabled) {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease,
+    opacity 0.18s ease;
+}
+
+button:not(:disabled):active {
+  -webkit-transform: scale(0.97);
+  transform: scale(0.97);
+}
+
+.interactive-card {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    border-color 0.2s ease;
+  will-change: transform;
+}
+
+.interactive-card:hover {
+  -webkit-transform: translate3d(0, -3px, 0);
+  transform: translate3d(0, -3px, 0);
+}
+
+.interactive-card:active {
+  -webkit-transform: translate3d(0, -1px, 0) scale(0.99);
+  transform: translate3d(0, -1px, 0) scale(0.99);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-logo-bounce,
   .animate-marquee-rtl,
   .animate-typewriter-caret,
-  .animate-seasonal-fall {
+  .animate-seasonal-fall,
+  .animate-view-enter,
+  .animate-modal-pop {
     -webkit-animation: none;
     animation: none;
+    -webkit-transform: none;
+    transform: none;
+  }
+  button:not(:disabled):active,
+  .interactive-card:hover,
+  .interactive-card:active {
     -webkit-transform: none;
     transform: none;
   }

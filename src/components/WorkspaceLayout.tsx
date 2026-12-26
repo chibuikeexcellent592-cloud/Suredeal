@@ -32,6 +32,7 @@ import { useApp } from '../context/AppContext';
 import { apiFetch, formatNaira } from '../lib/api';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
+import { CompactFooter } from './CompactFooter';
 import { PinnedMarquee } from './PinnedMarquee';
 import { SeasonalRibbon } from './SeasonalEffects';
 import { SiteFooter } from './SiteFooter';
@@ -574,7 +575,10 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
             </div>
           </header>
 
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 sm:pb-10 max-w-7xl w-full mx-auto space-y-5">
+          <main
+            key={activeTab}
+            className="animate-view-enter flex-1 p-3.5 sm:p-6 lg:p-8 pb-8 sm:pb-10 max-w-7xl w-full mx-auto space-y-5"
+          >
             {activeTab === 'overview' && <PinnedMarquee />}
             {activeTab === 'overview' && <OverviewPanel onNavigate={selectTab} />}
             {activeTab === 'orders' && <OrdersPanel onNavigate={selectTab} />}
@@ -601,11 +605,15 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
               />
             )}
           </main>
-          <SiteFooter
-            className="pb-20 sm:pb-0"
-            onNavigate={selectTab}
-            onBackHome={onBackHome}
-          />
+          {activeTab === 'marketplace' || activeTab === 'sms' ? (
+            <SiteFooter
+              className="pb-20 sm:pb-0"
+              onNavigate={selectTab}
+              onBackHome={onBackHome}
+            />
+          ) : (
+            <CompactFooter className="pb-20 sm:pb-0" />
+          )}
         </div>
       </div>
 

@@ -42,22 +42,26 @@ function ProductCoverBanner({
   title,
   imageUrl,
   popularTag,
-  variant = 'card',
+  variant = 'compact',
 }: {
   title: string;
   imageUrl?: string;
   popularTag?: string;
-  variant?: 'card' | 'modal' | 'page';
+  variant?: 'compact' | 'medium' | 'large' | 'card' | 'modal' | 'page';
 }) {
+  const heightClass =
+    variant === 'page'
+      ? 'h-52 sm:h-72 lg:h-80'
+      : variant === 'modal'
+        ? 'h-44 sm:h-52'
+        : variant === 'large'
+          ? 'h-40 sm:h-48'
+          : variant === 'medium'
+            ? 'h-32 sm:h-36 lg:h-40'
+            : 'h-24 sm:h-28 lg:h-32';
   return (
     <div
-      className={`relative w-full bg-slate-100 dark:bg-slate-800 overflow-hidden ${
-        variant === 'page'
-          ? 'h-56 sm:h-72 lg:h-80'
-          : variant === 'modal'
-            ? 'h-44 sm:h-52'
-            : 'h-20 sm:h-24'
-      }`}
+      className={`relative w-full bg-slate-100 dark:bg-slate-800 overflow-hidden ${heightClass}`}
     >
       <SafeImage
         src={imageUrl || ''}
@@ -166,7 +170,8 @@ function ProductInlineLogo({
 }
 
 export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
-  const { catalog, updateLocalBalance, notify } = useApp();
+  const { catalog, updateLocalBalance, notify, openLegal } = useApp();
+  const siteName = catalog?.settings?.siteName || 'SureDeal Store';
   const symbol = catalog?.settings?.currencySymbol || '₦';
 
   const [tab, setTab] = useState<'store' | 'vault'>('store');
@@ -178,8 +183,25 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedChip, setSelectedChip] = useState<string>('All');
   const [search, setSearch] = useState('');
-  const [sortOrder, setSortOrder] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
-  const [compactGrid, setCompactGrid] = useState(true);
+  const [sortOrder, setSortOrder] = useState<'featured' | 'price_asc' | 'price_desc' | 'name_asc'>('featured');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [gridSize, setGridSize] = useState<'compact' | 'medium' | 'large'>(() => {
+    try {
+      const saved = window.localStorage.getItem('sd_market_grid_size');
+      if (saved === 'compact' || saved === 'medium' || saved === 'large') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'compact';
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('sd_market_grid_size', gridSize);
+    } catch {
+      // ignore storage errors
+    }
+  }, [gridSize]);
 
   // Checkout / Buy Modal State
   const [checkoutItem, setCheckoutItem] = useState<MarketplaceListing | null>(null);
@@ -258,6 +280,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const filteredListings = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = listings.filter((item) => {
+      if (inStockOnly && item.stock <= 0) return false;
       const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
       const matchesChip =
         selectedChip === 'All' ||
@@ -279,8 +302,11 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
     if (sortOrder === 'price_desc') {
       return [...list].sort((a, b) => b.price - a.price);
     }
+    if (sortOrder === 'name_asc') {
+      return [...list].sort((a, b) => a.title.localeCompare(b.title));
+    }
     return list;
-  }, [listings, selectedCategory, selectedChip, search, sortOrder]);
+  }, [listings, selectedCategory, selectedChip, search, sortOrder, inStockOnly]);
 
   // Group filtered listings by category matching reference IMG_5841
   const groupedSections = useMemo(() => {
@@ -334,11 +360,18 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
     }
   };
 
-  const cycleSort = () => {
-    setSortOrder((prev) =>
-      prev === 'featured' ? 'price_asc' : prev === 'price_asc' ? 'price_desc' : 'featured',
+  const cycleGridSize = () => {
+    setGridSize((prev) =>
+      prev === 'compact' ? 'medium' : prev === 'medium' ? 'large' : 'compact',
     );
   };
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    selectedCategory !== 'All' ||
+    selectedChip !== 'All' ||
+    inStockOnly ||
+    sortOrder !== 'featured';
 
   const activeBuyWarning =
     checkoutItem?.buyWarning ||
@@ -500,6 +533,27 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                     }`}
                   >
                     {activeBuyWarning}
+                  </p>
+                </div>
+
+                {/* Refund Guarantee — Non-Delivery Protection */}
+                <div className="p-4 sm:p-5 rounded-2xl border bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>Refund Guarantee · Non-Delivery Protection</span>
+                  </div>
+                  <p className="text-xs sm:text-sm leading-relaxed text-emerald-900 dark:text-emerald-100">
+                    Every product on {siteName} is covered. If this product is not delivered or your
+                    credentials fail to arrive in your Vault, you are entitled to a full refund back
+                    to your wallet after review by our team.{' '}
+                    <button
+                      type="button"
+                      onClick={() => openLegal('terms')}
+                      className="font-bold underline hover:text-emerald-700 dark:hover:text-emerald-300 cursor-pointer"
+                    >
+                      Read refund terms
+                    </button>
+                    .
                   </p>
                 </div>
               </div>
@@ -733,20 +787,10 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
 
       {tab === 'store' ? (
         <>
-          {/* Reference IMG_5841 Search + Popular Filter Container */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xs space-y-4">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setCompactGrid((v) => !v)}
-                className="w-11 h-11 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
-                title={compactGrid ? 'Switch to 3-column grid' : 'Switch to 2-column grid'}
-                aria-label="Toggle grid density"
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-
-              <div className="flex-1 min-w-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-white focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-500">
+          {/* Responsive Search, Resize, Filter & Sort Toolbar */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-3.5 sm:p-5 shadow-xs space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="flex-1 min-w-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-white focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-500">
                 <Search className="w-4 h-4 text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -767,19 +811,57 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={cycleSort}
-                className="w-11 h-11 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
-                title={`Sort: ${sortOrder}`}
-                aria-label="Sort products"
-              >
-                <ArrowUpDown className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="relative flex-1 sm:flex-none">
+                  <select
+                    value={sortOrder}
+                    onChange={(e) =>
+                      setSortOrder(
+                        e.target.value as 'featured' | 'price_asc' | 'price_desc' | 'name_asc',
+                      )
+                    }
+                    aria-label="Sort products"
+                    className="w-full sm:w-auto appearance-none h-10 pl-3 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+                  >
+                    <option value="featured">Sort: Featured</option>
+                    <option value="price_asc">Price: Low to High</option>
+                    <option value="price_desc">Price: High to Low</option>
+                    <option value="name_asc">Name: A to Z</option>
+                  </select>
+                  <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-slate-400">
+                    <ArrowUpDown className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setInStockOnly((v) => !v)}
+                  className={`h-10 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    inStockOnly
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-blue-400'
+                  }`}
+                >
+                  In stock
+                </button>
+
+                <button
+                  type="button"
+                  onClick={cycleGridSize}
+                  className="h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 shrink-0 cursor-pointer"
+                  title="Resize product cards (Compact / Medium / Large)"
+                  aria-label="Resize product cards"
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                  <span className="inline">
+                    {gridSize === 'compact' ? '4×' : gridSize === 'medium' ? '3×' : '2×'}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1">
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
                 Popular:
               </span>
               <button
@@ -788,7 +870,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                   setSelectedChip('All');
                   setSelectedCategory('All');
                 }}
-                className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   selectedChip === 'All' && selectedCategory === 'All'
                     ? 'bg-blue-600 text-white'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/70'
@@ -801,7 +883,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                   key={chip}
                   type="button"
                   onClick={() => setSelectedChip(selectedChip === chip ? 'All' : chip)}
-                  className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     selectedChip === chip
                       ? 'bg-blue-600 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/70'
@@ -810,11 +892,26 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                   {chip}
                 </button>
               ))}
-              {sortOrder !== 'featured' && (
-                <span className="ml-auto text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                  Sorted: {sortOrder === 'price_asc' ? 'Lowest Price' : 'Highest Price'}
+              <div className="ml-auto flex items-center gap-2 shrink-0 pl-2">
+                <span className="text-[11px] font-semibold text-slate-400 whitespace-nowrap tabular-nums">
+                  {filteredListings.length} item{filteredListings.length === 1 ? '' : 's'}
                 </span>
-              )}
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setSelectedCategory('All');
+                      setSelectedChip('All');
+                      setInStockOnly(false);
+                      setSortOrder('featured');
+                    }}
+                    className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -849,6 +946,8 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                   setSearch('');
                   setSelectedCategory('All');
                   setSelectedChip('All');
+                  setInStockOnly(false);
+                  setSortOrder('featured');
                 }}
                 className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-xl cursor-pointer"
               >
@@ -860,7 +959,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
               {groupedSections.map(([categoryName, items]) => (
                 <section key={categoryName} className="space-y-4">
                   {/* Clean Blue Gradient Category Header Bar */}
-                  <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500 px-5 py-3.5 text-white flex items-center justify-between gap-3 shadow-sm shadow-blue-500/15">
+                  <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500 px-3.5 sm:px-5 py-3 sm:py-3.5 text-white flex items-center justify-between gap-2.5 sm:gap-3 shadow-sm shadow-blue-500/15">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Lock className="w-4 h-4 text-sky-100 shrink-0" />
                       <h2 className="font-display text-sm sm:text-base font-extrabold uppercase tracking-wide truncate">
@@ -882,12 +981,14 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                     </button>
                   </div>
 
-                  {/* Compact Product Card Grid so 4 products are visible cleanly */}
+                  {/* Responsive Product Card Grid with resizable Compact / Medium / Large modes */}
                   <div
                     className={`grid ${
-                      compactGrid
+                      gridSize === 'compact'
                         ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5'
-                        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
+                        : gridSize === 'medium'
+                          ? 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4'
+                          : 'grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5'
                     }`}
                   >
                     {items.map((item) => {
@@ -896,11 +997,14 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                       <article
                         key={item.id}
                         onClick={() => setCheckoutItem(item)}
-                        className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all flex flex-col cursor-pointer"
+                        className={`interactive-card group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all flex flex-col cursor-pointer ${
+                          item.stock <= 0 ? 'opacity-75' : ''
+                        }`}
                       >
                         <ProductCoverBanner
                           title={item.title}
                           imageUrl={item.imageUrl}
+                          variant={gridSize}
                           popularTag={
                             catalog?.settings?.showPopularBadges !== false
                               ? item.popularTag
@@ -926,6 +1030,10 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                             </div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-1">
                               {item.shortSpec}
+                            </p>
+                            <p className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <ShieldCheck className="w-3 h-3 shrink-0" />
+                              <span>Refund if undelivered</span>
                             </p>
                           </div>
 
@@ -1071,7 +1179,8 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
 }
 
 export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
-  const { catalog, updateLocalBalance, notify } = useApp();
+  const { catalog, updateLocalBalance, notify, openLegal } = useApp();
+  const siteName = catalog?.settings?.siteName || 'SureDeal Store';
   const symbol = catalog?.settings?.currencySymbol || '₦';
   const defaultBuyWarning = catalog?.settings?.defaultBuyWarning || '';
   const [section, setSection] = useState<CustomSection | null>(null);
@@ -1232,6 +1341,27 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                   </p>
                 </div>
               )}
+
+              {/* Refund Guarantee — Non-Delivery Protection */}
+              <div className="p-4 sm:p-5 rounded-2xl border bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 space-y-1.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Refund Guarantee · Non-Delivery Protection</span>
+                </p>
+                <p className="text-xs sm:text-sm leading-relaxed text-emerald-900 dark:text-emerald-100">
+                  Every product on {siteName} is covered. If this product is not delivered or your
+                  credentials fail to arrive, you are entitled to a full wallet refund after review
+                  by our team.{' '}
+                  <button
+                    type="button"
+                    onClick={() => openLegal('terms')}
+                    className="font-bold underline hover:text-emerald-700 dark:hover:text-emerald-300 cursor-pointer"
+                  >
+                    Read refund terms
+                  </button>
+                  .
+                </p>
+              </div>
             </div>
           </div>
 
@@ -1350,11 +1480,12 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
             <article
               key={prod.id}
               onClick={() => setSelectedProd(prod)}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow"
+              className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
             >
               <ProductCoverBanner
                 title={prod.title}
                 imageUrl={prod.imageUrl}
+                variant="compact"
               />
               <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
                 <div>
@@ -1372,6 +1503,10 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                     </h3>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">{prod.shortSpec}</p>
+                  <p className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                    <span>Refund if undelivered</span>
+                  </p>
                 </div>
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                   <div className="flex items-baseline gap-1 flex-wrap min-w-0">

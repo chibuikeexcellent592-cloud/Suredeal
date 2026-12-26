@@ -58,8 +58,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetch, copyText, formatCountdown, formatNaira, resolveApiUrl } from '../lib/api';
-import { SiteFooter } from './SiteFooter';
 import { BrandLogo } from './BrandLogo';
+import { CompactFooter } from './CompactFooter';
 import { BrandNameText } from './BrandNameText';
 import { UserAvatar } from './UserAvatar';
 import type {
@@ -4924,10 +4924,7 @@ export function AdminDashboard({
             />
           )}
           </main>
-          <SiteFooter
-            onBackHome={onBackHome}
-            onNavigate={onOpenWorkspace ? () => onOpenWorkspace() : undefined}
-          />
+          <CompactFooter />
         </div>
       </div>
 
