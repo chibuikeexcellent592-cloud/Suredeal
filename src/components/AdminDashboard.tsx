@@ -4924,7 +4924,10 @@ export function AdminDashboard({
             />
           )}
           </main>
-          <SiteFooter />
+          <SiteFooter
+            onBackHome={onBackHome}
+            onNavigate={onOpenWorkspace ? () => onOpenWorkspace() : undefined}
+          />
         </div>
       </div>
 

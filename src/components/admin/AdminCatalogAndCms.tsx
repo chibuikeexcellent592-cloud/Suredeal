@@ -4059,6 +4059,16 @@ export function AdminCommsAndSettingsPanel({
       s.communityChannelSubtitle ?? 'Get restock alerts & flash deals',
     communityChannelUrl: s.communityChannelUrl ?? '',
     communityChannelCta: s.communityChannelCta ?? 'Join Channel',
+    welcomeModalEnabled: s.welcomeModalEnabled ?? true,
+    welcomeModalBadge: s.welcomeModalBadge ?? 'ANNOUNCEMENT',
+    welcomeModalTitle: s.welcomeModalTitle ?? `Welcome to ${s.siteName || 'SureDeal Store'}`,
+    welcomeModalMessage:
+      s.welcomeModalMessage ??
+      'Every purchase is paid straight from your wallet and delivered instantly. Fund your wallet, buy in one tap, and your credentials appear in your Vault immediately.',
+    welcomeModalPrimaryLabel: s.welcomeModalPrimaryLabel ?? 'Join Community',
+    welcomeModalCopyLabel: s.welcomeModalCopyLabel ?? 'Copy Link',
+    welcomeModalDismissLabel: s.welcomeModalDismissLabel ?? 'Got it',
+    welcomeModalUrl: s.welcomeModalUrl ?? '',
     defaultBuyWarningLevel: s.defaultBuyWarningLevel ?? 'serious',
     dashboardNoticeEnabled: s.dashboardNoticeEnabled ?? true,
     dashboardNoticeText:
@@ -4180,6 +4190,14 @@ export function AdminCommsAndSettingsPanel({
     'communityChannelSubtitle',
     'communityChannelUrl',
     'communityChannelCta',
+    'welcomeModalEnabled',
+    'welcomeModalBadge',
+    'welcomeModalTitle',
+    'welcomeModalMessage',
+    'welcomeModalPrimaryLabel',
+    'welcomeModalCopyLabel',
+    'welcomeModalDismissLabel',
+    'welcomeModalUrl',
     'defaultBuyWarning',
     'defaultBuyWarningLevel',
     'dashboardNoticeEnabled',
@@ -7609,6 +7627,128 @@ export function AdminCommsAndSettingsPanel({
                 setFormSettings({ ...formSettings, communityChannelSubtitle: e.target.value })
               }
               placeholder="Get instant restock alerts & flash promo codes"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Welcome / Return Announcement Popup Modal Editor */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Megaphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Welcome Announcement Popup
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Appears automatically when a new user registers or when a user signs out and comes back.
+              </p>
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={formSettings.welcomeModalEnabled ?? true}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalEnabled: e.target.checked })
+              }
+            />
+            {formSettings.welcomeModalEnabled ?? true ? 'Popup Enabled' : 'Disabled'}
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Top Badge Label</label>
+            <input
+              type="text"
+              maxLength={40}
+              value={formSettings.welcomeModalBadge || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalBadge: e.target.value })
+              }
+              placeholder="ANNOUNCEMENT"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold mb-1">Popup Headline</label>
+            <input
+              type="text"
+              maxLength={120}
+              value={formSettings.welcomeModalTitle || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalTitle: e.target.value })
+              }
+              placeholder="Welcome to SureDeal Store"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className="block text-xs font-semibold mb-1">Popup Message</label>
+            <textarea
+              rows={3}
+              maxLength={800}
+              value={formSettings.welcomeModalMessage || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalMessage: e.target.value })
+              }
+              placeholder="Every purchase is paid straight from your wallet and delivered instantly..."
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Primary Button Text</label>
+            <input
+              type="text"
+              maxLength={40}
+              value={formSettings.welcomeModalPrimaryLabel || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalPrimaryLabel: e.target.value })
+              }
+              placeholder="Join Community"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Copy Button Text</label>
+            <input
+              type="text"
+              maxLength={40}
+              value={formSettings.welcomeModalCopyLabel || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalCopyLabel: e.target.value })
+              }
+              placeholder="Copy Link"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Dismiss Button Text</label>
+            <input
+              type="text"
+              maxLength={40}
+              value={formSettings.welcomeModalDismissLabel || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalDismissLabel: e.target.value })
+              }
+              placeholder="Got it"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className="block text-xs font-semibold mb-1">
+              Community / Action Link URL (optional — defaults to your Community Channel link)
+            </label>
+            <input
+              type="text"
+              value={formSettings.welcomeModalUrl || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, welcomeModalUrl: e.target.value })
+              }
+              placeholder="https://t.me/... or https://whatsapp.com/channel/..."
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
             />
           </div>

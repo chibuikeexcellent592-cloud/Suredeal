@@ -197,6 +197,16 @@ export interface PlatformSettings {
   dashboardBanners?: DashboardBannerItem[];
   sectionLabels?: Record<string, string>;
 
+  // Welcome / Announcement Popup Modal (shown on signup & return login)
+  welcomeModalEnabled?: boolean;
+  welcomeModalBadge?: string;
+  welcomeModalTitle?: string;
+  welcomeModalMessage?: string;
+  welcomeModalPrimaryLabel?: string;
+  welcomeModalCopyLabel?: string;
+  welcomeModalDismissLabel?: string;
+  welcomeModalUrl?: string;
+
   // SMS Panel Tier Settings
   smsPrimeLabel?: string;
   smsAlternateLabel?: string;

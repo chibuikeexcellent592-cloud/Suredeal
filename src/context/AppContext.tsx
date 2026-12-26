@@ -6,6 +6,7 @@ import {
   setCachedSiteLogo,
 } from '../lib/themeColor';
 import type { PublicCatalogResponse, PublicUser } from '../types';
+import { clearWelcomeModalSeen } from '../components/WelcomeAnnouncementModal';
 
 export type ToastKind = 'success' | 'error' | 'info';
 
@@ -372,6 +373,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
+    clearWelcomeModalSeen();
     setStoredToken(res.token);
     setUser(res.user);
     return res.user;
@@ -391,6 +393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ name, email, password, referralCode }),
       });
       if (res.token && res.user) {
+        clearWelcomeModalSeen();
         setStoredToken(res.token);
         setUser(res.user);
         return { user: res.user };
@@ -410,6 +413,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: JSON.stringify({ email, code }),
     });
+    clearWelcomeModalSeen();
     setStoredToken(res.token);
     setUser(res.user);
     return res.user;
@@ -430,12 +434,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: JSON.stringify({ credential, referralCode }),
     });
+    clearWelcomeModalSeen();
     setStoredToken(res.token);
     setUser(res.user);
     return res.user;
   }, []);
 
   const logout = useCallback(() => {
+    clearWelcomeModalSeen();
     setImpersonationMeta(null);
     setStoredToken('');
     setUser(null);

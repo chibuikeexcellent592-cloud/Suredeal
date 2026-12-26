@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  ArrowUp,
   CheckCircle2,
   KeyRound,
-  Mail,
   Menu,
   MessageCircle,
   Moon,
@@ -24,6 +22,7 @@ import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
 import { SafeImage } from './SafeImage';
 import { SeasonalRibbon } from './SeasonalEffects';
+import { SiteFooter } from './SiteFooter';
 import { applyFlashSaleDiscount, isFlashSaleActive } from '../../shared/pricing';
 
 interface LandingPageProps {
@@ -52,12 +51,9 @@ export function LandingPage({
   const settings = catalog?.settings;
   const siteName = settings?.siteName || 'SureDeal Store';
   const symbol = settings?.currencySymbol || '₦';
-  const contactEmail = settings?.supportEmail || 'chibuikeexcellent592@gmail.com';
   const whatsappDisplay = settings?.supportWhatsapp || settings?.adminNotifyPhone || '+2347031537390';
   const whatsappDigits = whatsappDisplay.replace(/[^\d]/g, '') || '2347031537390';
   const whatsappHref = `https://wa.me/${whatsappDigits}`;
-  const creatorName = settings?.creatorName?.trim() || 'Excellent';
-  const creatorUrl = settings?.creatorUrl?.trim() || '';
   const smsServices = catalog?.smsServices || [];
   const boostingServices = catalog?.boostingServices || [];
   const listings = catalog?.marketplaceListings || [];
@@ -1078,207 +1074,20 @@ export function LandingPage({
         </section>
       </main>
 
-      <footer
-        id="footer-contact"
-        className="border-t border-slate-200 dark:border-slate-800 bg-[var(--site-bg)]"
-      >
-        <div className="max-w-7xl mx-auto px-5 sm:px-6 pt-12 pb-24 sm:pb-12">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-9 lg:gap-10">
-            {/* Brand Intro */}
-            <div className="lg:col-span-5 space-y-3">
-              <div className="flex items-center gap-2.5">
-                <BrandLogo
-                  logoUrl={settings?.siteLogoUrl}
-                  siteName={siteName}
-                  size="sm"
-                  shape="circle"
-                />
-                <span className="font-display text-base font-extrabold uppercase tracking-wide text-slate-900 dark:text-white">
-                  <BrandNameText settings={settings} />
-                </span>
-              </div>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm">
-                {settings?.footerTagline ||
-                  'Premium digital tools marketplace — virtual SMS verification numbers, social media boosting, proxies, VPNs, and verified accounts with instant delivery and secure wallet payments.'}
-              </p>
-            </div>
-
-            {/* Marketplace Links */}
-            <div className="lg:col-span-2 space-y-3.5">
-              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                Marketplace
-              </h3>
-              <ul className="space-y-2.5 text-sm text-slate-600 dark:text-slate-400">
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => (user ? onEnterWorkspace() : onNavigateAuth('signup'))}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    Browse products
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRateTab('sms');
-                      scrollToSection('rates');
-                    }}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    SMS Verification
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRateTab('boosting');
-                      scrollToSection('rates');
-                    }}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    Social Boosting
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRateTab('marketplace');
-                      scrollToSection('rates');
-                    }}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    Proxies &amp; VPNs
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => (user ? onEnterWorkspace() : onNavigateAuth('signup'))}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    Verified Accounts
-                  </button>
-                </li>
-              </ul>
-            </div>
-
-            {/* Company Links */}
-            <div className="lg:col-span-2 space-y-3.5">
-              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                Company
-              </h3>
-              <ul className="space-y-2.5 text-sm text-slate-600 dark:text-slate-400">
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('walkthrough')}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    How It Works
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('rates')}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                  >
-                    Live Rates
-                  </button>
-                </li>
-                <li>
-                  <a
-                    href={`mailto:${contactEmail}`}
-                    className="hover:text-blue-600 dark:hover:text-sky-400 transition-colors"
-                  >
-                    Contact
-                  </a>
-                </li>
-              </ul>
-            </div>
-
-            {/* Get in touch + Scroll to top */}
-            <div className="lg:col-span-3 space-y-4">
-              <h3 className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                Get in touch
-              </h3>
-
-              <div>
-                <a
-                  href={whatsappHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-md shadow-blue-600/20 transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4 shrink-0" />
-                  <span>Chat on WhatsApp</span>
-                </a>
-              </div>
-
-              <div className="flex items-end justify-between gap-4 pt-1">
-                <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 min-w-0">
-                  <a
-                    href={`tel:${whatsappDisplay}`}
-                    className="flex items-center gap-2 hover:text-blue-600 dark:hover:text-sky-400"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span>24/7 support · {whatsappDisplay}</span>
-                  </a>
-                  <a
-                    href={`mailto:${contactEmail}`}
-                    className="flex items-center gap-2 hover:text-blue-600 dark:hover:text-sky-400 truncate"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{contactEmail}</span>
-                  </a>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    try {
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    } catch {
-                      window.scrollTo(0, 0);
-                    }
-                  }}
-                  aria-label="Back to top"
-                  className="w-11 h-11 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-600/25 flex items-center justify-center shrink-0 transition-transform hover:-translate-y-0.5 cursor-pointer"
-                >
-                  <ArrowUp className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-10 pt-6 border-t border-slate-200 dark:border-slate-800 text-center space-y-1.5">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              &copy; {new Date().getFullYear()} {siteName}. All rights reserved.
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              made by{' '}
-              {creatorUrl ? (
-                <a
-                  href={creatorUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  {creatorName}
-                </a>
-              ) : (
-                <span className="font-semibold text-blue-600 dark:text-blue-400">
-                  {creatorName}
-                </span>
-              )}
-            </p>
-          </div>
-        </div>
-      </footer>
+      <div id="footer-contact">
+        <SiteFooter
+          className="pb-16 sm:pb-0"
+          onAuth={onNavigateAuth}
+          onNavigate={() => onEnterWorkspace()}
+          onBackHome={() => {
+            try {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            } catch {
+              window.scrollTo(0, 0);
+            }
+          }}
+        />
+      </div>
     </div>
   );
 }

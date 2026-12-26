@@ -6254,6 +6254,33 @@ export class SureDealStoreDO {
             }
             s.sectionLabels = nextLabels;
           }
+          if (typeof body.welcomeModalEnabled === 'boolean') {
+            s.welcomeModalEnabled = body.welcomeModalEnabled;
+          }
+          if (typeof body.welcomeModalBadge === 'string') {
+            s.welcomeModalBadge = body.welcomeModalBadge.trim().slice(0, 40);
+          }
+          if (typeof body.welcomeModalTitle === 'string') {
+            s.welcomeModalTitle = body.welcomeModalTitle.trim().slice(0, 120);
+          }
+          if (typeof body.welcomeModalMessage === 'string') {
+            s.welcomeModalMessage = body.welcomeModalMessage.trim().slice(0, 800);
+          }
+          if (typeof body.welcomeModalPrimaryLabel === 'string') {
+            s.welcomeModalPrimaryLabel = body.welcomeModalPrimaryLabel.trim().slice(0, 40);
+          }
+          if (typeof body.welcomeModalCopyLabel === 'string') {
+            s.welcomeModalCopyLabel = body.welcomeModalCopyLabel.trim().slice(0, 40);
+          }
+          if (typeof body.welcomeModalDismissLabel === 'string') {
+            s.welcomeModalDismissLabel = body.welcomeModalDismissLabel.trim().slice(0, 40);
+          }
+          if (typeof body.welcomeModalUrl === 'string') {
+            const trimmedUrl = body.welcomeModalUrl.trim();
+            if (!trimmedUrl || /^https?:\/\//i.test(trimmedUrl)) {
+              s.welcomeModalUrl = trimmedUrl;
+            }
+          }
 
           const sectionCopyKeys = [
             'walletPageTitle',

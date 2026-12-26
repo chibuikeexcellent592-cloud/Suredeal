@@ -12,6 +12,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
+import { SiteFooter } from './SiteFooter';
 
 interface MaintenanceScreenProps {
   onAdminSignIn: () => void;
@@ -50,7 +51,6 @@ export function MaintenanceScreen({
     settings?.supportWhatsapp || settings?.adminNotifyPhone || '+2347031537390';
   const whatsappDigits = whatsappDisplay.replace(/[^\d]/g, '') || '2347031537390';
   const whatsappHref = `https://wa.me/${whatsappDigits}`;
-  const creatorName = settings?.creatorName?.trim() || siteName;
 
   const headline =
     liveOverrides?.headline ||
@@ -120,8 +120,9 @@ export function MaintenanceScreen({
   return (
     <div
       onClick={handleScreenTap}
-      className="min-h-screen flex flex-col justify-between px-5 sm:px-6 py-8 sm:py-10 bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 select-none touch-manipulation"
+      className="min-h-screen flex flex-col justify-between bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 select-none touch-manipulation"
     >
+      <div className="flex-1 flex flex-col justify-between px-5 sm:px-6 py-8 sm:py-10">
       {isPreview && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -249,12 +250,9 @@ export function MaintenanceScreen({
           </div>
         </div>
       </main>
+      </div>
 
-      <footer className="max-w-xl w-full mx-auto pt-4 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-center sm:justify-between gap-2">
-        <span>
-          &copy; {new Date().getFullYear()} {creatorName}. All rights reserved.
-        </span>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

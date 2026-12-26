@@ -36,6 +36,7 @@ import { PinnedMarquee } from './PinnedMarquee';
 import { SeasonalRibbon } from './SeasonalEffects';
 import { SiteFooter } from './SiteFooter';
 import { UserAvatar } from './UserAvatar';
+import { WelcomeAnnouncementModal } from './WelcomeAnnouncementModal';
 import { BoostingPanel } from './workspace/BoostingPanel';
 import { CustomSectionPanel, MarketplacePanel } from './workspace/MarketplacePanel';
 import { OrdersPanel } from './workspace/OrdersPanel';
@@ -600,7 +601,11 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
               />
             )}
           </main>
-          <SiteFooter className="pb-20 sm:pb-4" />
+          <SiteFooter
+            className="pb-20 sm:pb-0"
+            onNavigate={selectTab}
+            onBackHome={onBackHome}
+          />
         </div>
       </div>
 
@@ -726,6 +731,8 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
           </aside>
         </div>
       )}
+
+      <WelcomeAnnouncementModal />
     </div>
   );
 }
