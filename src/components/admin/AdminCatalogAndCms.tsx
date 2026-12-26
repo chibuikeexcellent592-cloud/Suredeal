@@ -222,28 +222,17 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
   const [bstRefill, setBstRefill] = useState('30-Day Refill');
   const [editingBoost, setEditingBoost] = useState<BoostingService | null>(null);
 
-  // Custom Sections form, AI Architect & edit state
-  const [secName, setSecName] = useState('');
-  const [secDesc, setSecDesc] = useState('');
-  const [secBadgeTag, setSecBadgeTag] = useState('');
-  const [secDefaultWarning, setSecDefaultWarning] = useState('');
-  const [secDefaultWarningLevel, setSecDefaultWarningLevel] = useState<'serious' | 'info'>('serious');
-  const [aiSecPrompt, setAiSecPrompt] = useState('');
-  const [aiSecBusy, setAiSecBusy] = useState(false);
+  // Section Labels & existing custom section edit states
+  const [sectionLabelsDraft, setSectionLabelsDraft] = useState<Record<string, string>>(
+    () => ({ ...(data.settings.sectionLabels || {}) }),
+  );
+  const [savingSectionLabels, setSavingSectionLabels] = useState(false);
   const [editingSection, setEditingSection] = useState<CustomSection | null>(null);
   const [editingSecProduct, setEditingSecProduct] = useState<CustomSectionProduct | null>(null);
 
-  const [prodSectionId, setProdSectionId] = useState(data.customSections[0]?.id || '');
-  const [prodTitle, setProdTitle] = useState('');
-  const [prodSpec, setProdSpec] = useState('');
-  const [prodDesc, setProdDesc] = useState('');
-  const [prodWarning, setProdWarning] = useState('');
-  const [prodWarningLevel, setProdWarningLevel] = useState<'serious' | 'info'>('serious');
-  const [prodPrice, setProdPrice] = useState(2500);
-  const [prodStock, setProdStock] = useState(20);
-  const [prodTemplate, setProdTemplate] = useState('ACCESS-{{KEY4}}-{{RAND4}}');
-  const [prodImageUrl, setProdImageUrl] = useState('');
-  const [prodLogoUrl, setProdLogoUrl] = useState('');
+  useEffect(() => {
+    setSectionLabelsDraft({ ...(data.settings.sectionLabels || {}) });
+  }, [data.settings.sectionLabels]);
 
   type ReorderEntity =
     | 'marketplace_listings'
@@ -473,7 +462,7 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
             { id: 'sms', label: `SMS Services (${data.smsServices.length})` },
             { id: 'countries', label: `SMS Countries (${data.smsCountries.length})` },
             { id: 'boosting', label: `Boosting Packages (${data.boostingServices.length})` },
-            { id: 'sections', label: `Custom Sections (${data.customSections.length})` },
+            { id: 'sections', label: 'Section Labels' },
           ] as const
         ).map((t) => (
           <button
@@ -3036,379 +3025,145 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
         </div>
       )}
 
-      {/* CUSTOM STOREFRONT SECTIONS */}
+      {/* SECTION LABELS & BADGES MANAGER */}
       {subTab === 'sections' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 space-y-5">
-            {/* AI Section Architect */}
-            <div className="bg-gradient-to-br from-blue-950 via-slate-900 to-slate-900 text-white border border-blue-700/50 rounded-2xl p-5 space-y-3 shadow-md">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  AI Section Architect
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  Section Labels &amp; Badges
                 </h3>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-sky-200">
-                  Gemini Ready
-                </span>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Mark any section as NEW, HOT, UPDATED, or enter any custom badge label shown in the user navigation sidebar.
+                </p>
               </div>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Enter a section name &amp; goal — AI writes the description, badge tag, buy warning &amp; 2 starter products automatically.
-              </p>
-              <input
-                type="text"
-                value={secName}
-                onChange={(e) => setSecName(e.target.value)}
-                placeholder="Section Name (e.g. AI Pro Tools, Gift Cards)"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-white/15 bg-white/10 text-white placeholder:text-slate-400"
-              />
-              <input
-                type="text"
-                value={aiSecPrompt}
-                onChange={(e) => setAiSecPrompt(e.target.value)}
-                placeholder="Target audience or pricing goal (optional)"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-white/15 bg-white/10 text-white placeholder:text-slate-400"
-              />
               <button
                 type="button"
-                disabled={aiSecBusy || !secName.trim()}
+                disabled={savingSectionLabels}
                 onClick={async () => {
-                  setAiSecBusy(true);
+                  setSavingSectionLabels(true);
                   try {
-                    const aiRes = await apiFetch<{
-                      setup: {
-                        refinedDescription: string;
-                        badgeTag: string;
-                        accentColor: string;
-                        recommendedIcon: string;
-                        defaultBuyWarning: string;
-                        defaultBuyWarningLevel: 'serious' | 'info';
-                        aiNotes: string;
-                        starterProducts: Array<{
-                          title: string;
-                          shortSpec: string;
-                          description: string;
-                          buyWarning: string;
-                          buyWarningLevel: 'serious' | 'info';
-                          price: number;
-                          stock: number;
-                          credentialTemplate: string;
-                        }>;
-                      };
-                    }>('/api/admin/sections/ai-setup', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        name: secName.trim(),
-                        description: secDesc,
-                        goal: aiSecPrompt,
-                      }),
+                    const cleaned: Record<string, string> = {};
+                    for (const [k, v] of Object.entries(sectionLabelsDraft)) {
+                      const trimmed = String(v || '').trim().slice(0, 16);
+                      if (trimmed) cleaned[k] = trimmed;
+                    }
+                    await apiFetch('/api/admin/settings', {
+                      method: 'PATCH',
+                      body: JSON.stringify({ sectionLabels: cleaned }),
                     });
-                    const setup = aiRes.setup;
-                    const created = await apiFetch<{ section: CustomSection }>('/api/admin/sections', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        name: secName.trim(),
-                        description: setup.refinedDescription,
-                        badgeTag: setup.badgeTag,
-                        accentColor: setup.accentColor,
-                        icon: setup.recommendedIcon,
-                        defaultBuyWarning: setup.defaultBuyWarning,
-                        defaultBuyWarningLevel: setup.defaultBuyWarningLevel,
-                        aiNotes: setup.aiNotes,
-                        products: setup.starterProducts,
-                      }),
-                    });
-                    setSecName('');
-                    setSecDesc('');
-                    setSecBadgeTag('');
-                    setSecDefaultWarning('');
-                    setAiSecPrompt('');
-                    setProdSectionId(created.section.id);
-                    notify(
-                      `AI created "${created.section.name}" with ${created.section.products.length} starter products!`,
-                      'success',
-                    );
+                    setSectionLabelsDraft(cleaned);
+                    notify('Section labels saved permanently!', 'success');
                     await syncAll();
                   } catch (err) {
-                    notify(err instanceof Error ? err.message : 'AI section setup failed', 'error');
+                    notify(
+                      err instanceof Error ? err.message : 'Failed to save section labels',
+                      'error',
+                    );
                   } finally {
-                    setAiSecBusy(false);
+                    setSavingSectionLabels(false);
                   }
                 }}
-                className="w-full py-2.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 rounded-xl cursor-pointer inline-flex items-center justify-center gap-1.5"
+                className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl shadow-xs cursor-pointer shrink-0"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                {aiSecBusy ? 'Architecting Section...' : 'Generate & Publish Section with AI'}
+                {savingSectionLabels ? 'Saving...' : 'Save Section Labels'}
               </button>
             </div>
 
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  const res = await apiFetch<{ section: CustomSection }>('/api/admin/sections', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      name: secName,
-                      description: secDesc,
-                      badgeTag: secBadgeTag,
-                      defaultBuyWarning: secDefaultWarning,
-                      defaultBuyWarningLevel: secDefaultWarningLevel,
-                    }),
-                  });
-                  setSecName('');
-                  setSecDesc('');
-                  setSecBadgeTag('');
-                  setSecDefaultWarning('');
-                  setProdSectionId(res.section.id);
-                  notify('Custom navigation section created!', 'success');
-                  await syncAll();
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : 'Failed to create section', 'error');
-                }
-              }}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3"
-            >
-              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-blue-600" />
-                Create Custom Storefront Section
-              </h3>
-              <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={secName}
-                  onChange={(e) => setSecName(e.target.value)}
-                  placeholder="Section Name (e.g. Streaming)"
-                  className="col-span-2 px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                />
-                <input
-                  type="text"
-                  maxLength={12}
-                  value={secBadgeTag}
-                  onChange={(e) => setSecBadgeTag(e.target.value)}
-                  placeholder="Badge (NEW)"
-                  className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                />
-              </div>
-              <input
-                type="text"
-                value={secDesc}
-                onChange={(e) => setSecDesc(e.target.value)}
-                placeholder="Short description"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-              />
-              <textarea
-                rows={2}
-                value={secDefaultWarning}
-                onChange={(e) => setSecDefaultWarning(e.target.value)}
-                placeholder="Default checkout notice for products in this section (optional)"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20"
-              />
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[11px] font-semibold text-slate-500">Default Notice Tone</span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSecDefaultWarningLevel('serious')}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                      secDefaultWarningLevel === 'serious'
-                        ? 'bg-amber-100 text-amber-800 border-amber-400'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                    }`}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {[
+                { id: 'overview', name: 'Dashboard' },
+                { id: 'marketplace', name: 'Marketplace' },
+                { id: 'sms', name: 'Buy Number' },
+                { id: 'boosting', name: 'Social Boosting' },
+                { id: 'orders', name: 'Orders' },
+                { id: 'transactions', name: 'Transaction History' },
+                { id: 'wallet', name: 'Wallet & Fund' },
+                { id: 'referral', name: 'Refer & Earn' },
+                { id: 'notifications', name: 'Notifications' },
+                { id: 'tutorials', name: 'Tutorials' },
+                { id: 'support', name: 'Support Desk' },
+                { id: 'settings', name: 'Settings' },
+                ...data.customSections.map((sec) => ({
+                  id: `section:${sec.id}`,
+                  name: sec.name,
+                })),
+              ].map((sec) => {
+                const currentVal = sectionLabelsDraft[sec.id] ?? '';
+                const setLabel = (next: string) =>
+                  setSectionLabelsDraft((prev) => ({
+                    ...prev,
+                    [sec.id]: next.slice(0, 16),
+                  }));
+                return (
+                  <div
+                    key={sec.id}
+                    className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-3"
                   >
-                    Serious (Amber)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSecDefaultWarningLevel('info')}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                      secDefaultWarningLevel === 'info'
-                        ? 'bg-blue-100 text-blue-800 border-blue-400'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                    }`}
-                  >
-                    Info Tip (Blue)
-                  </button>
-                </div>
-              </div>
-              <button
-                type="submit"
-                className="w-full py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl cursor-pointer"
-              >
-                Create Sidebar Section
-              </button>
-            </form>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {sec.name}
+                      </p>
+                      {currentVal.trim() ? (
+                        <span className="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                          {currentVal.trim()}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 shrink-0">No label</span>
+                      )}
+                    </div>
 
-            {data.customSections.length > 0 && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await apiFetch('/api/admin/section-products', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        sectionId: prodSectionId || data.customSections[0]?.id,
-                        title: prodTitle,
-                        shortSpec: prodSpec,
-                        description: prodDesc,
-                        buyWarning: prodWarning,
-                        buyWarningLevel: prodWarningLevel,
-                        price: Number(prodPrice),
-                        stock: Number(prodStock),
-                        credentialTemplate: prodTemplate,
-                        imageUrl: prodImageUrl,
-                        logoUrl: prodLogoUrl,
-                      }),
-                    });
-                    setProdTitle('');
-                    setProdSpec('');
-                    setProdDesc('');
-                    setProdWarning('');
-                    setProdImageUrl('');
-                    setProdLogoUrl('');
-                    notify('Product added to custom section!', 'success');
-                    await syncAll();
-                  } catch (err) {
-                    notify(err instanceof Error ? err.message : 'Failed to add product', 'error');
-                  }
-                }}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3"
-              >
-                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  Add Product to Custom Section
-                </h3>
-                <select
-                  value={prodSectionId || data.customSections[0]?.id || ''}
-                  onChange={(e) => setProdSectionId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                >
-                  {data.customSections.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={prodTitle}
-                  onChange={(e) => setProdTitle(e.target.value)}
-                  placeholder="Product Title"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                />
-                <input
-                  type="text"
-                  value={prodSpec}
-                  onChange={(e) => setProdSpec(e.target.value)}
-                  placeholder="Short Spec"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                />
-                <textarea
-                  rows={2}
-                  value={prodDesc}
-                  onChange={(e) => setProdDesc(e.target.value)}
-                  placeholder="Full Product Description"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                />
-                <textarea
-                  rows={2}
-                  value={prodWarning}
-                  onChange={(e) => setProdWarning(e.target.value)}
-                  placeholder="Buy Warning Notice"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20"
-                />
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[11px] font-semibold text-slate-500">Notice Tone</span>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setProdWarningLevel('serious')}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                        prodWarningLevel === 'serious'
-                          ? 'bg-amber-100 text-amber-800 border-amber-400'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                      }`}
-                    >
-                      Serious (Amber)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setProdWarningLevel('info')}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                        prodWarningLevel === 'info'
-                          ? 'bg-blue-100 text-blue-800 border-blue-400'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
-                      }`}
-                    >
-                      Info Tip (Blue)
-                    </button>
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={currentVal}
+                      onChange={(e) => setLabel(e.target.value)}
+                      placeholder="Custom label (e.g. NEW, HOT, PROMO)"
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['NEW', 'HOT', 'UPDATED', 'SALE'].map((preset) => {
+                        const active = currentVal.trim().toUpperCase() === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setLabel(active ? '' : preset)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                      {currentVal.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setLabel('')}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    value={prodPrice}
-                    onChange={(e) => setProdPrice(Number(e.target.value))}
-                    placeholder="Price"
-                    className="px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                  />
-                  <input
-                    type="number"
-                    value={prodStock}
-                    onChange={(e) => setProdStock(Number(e.target.value))}
-                    placeholder="Stock"
-                    className="px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={prodTemplate}
-                  onChange={(e) => setProdTemplate(e.target.value)}
-                  placeholder="Vault Credential Template"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    {prodImageUrl ? 'Cover Ready' : 'Upload Cover'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleUploadImage(e, setProdImageUrl)}
-                      className="hidden"
-                    />
-                  </label>
-                  <label className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    {prodLogoUrl ? 'Logo Ready' : 'Upload Logo'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleUploadImage(e, setProdLogoUrl)}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-                <button
-                  type="submit"
-                  className="w-full py-2.5 text-xs font-bold text-white bg-slate-900 dark:bg-blue-600 rounded-xl cursor-pointer"
-                >
-                  Add Section Product
-                </button>
-              </form>
-            )}
+                );
+              })}
+            </div>
           </div>
 
-          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-              Active Sidebar Sections ({data.customSections.length})
-            </h3>
-            {data.customSections.length === 0 ? (
-              <p className="text-xs text-slate-500 py-8 text-center">
-                No custom sections created yet. Use AI Section Architect or the form on the left.
-              </p>
-            ) : (
-              data.customSections.map((sec, idx) => (
+          {data.customSections.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                Existing Custom Sections ({data.customSections.length})
+              </h3>
+              {data.customSections.map((sec, idx) => (
                 <div
                   key={sec.id}
                   className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3"
@@ -3577,9 +3332,9 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
                     </div>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

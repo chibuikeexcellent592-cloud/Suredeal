@@ -99,6 +99,7 @@ export function createInitialDatabaseState(
       dashboardFundButtonLabel: 'Add Funds',
       dashboardHistoryButtonLabel: 'History',
       dashboardBanners: [],
+      sectionLabels: {},
       smsPrimeLabel: 'Prime',
       smsAlternateLabel: 'Alternate',
       smsAlternateMode: 'discount',

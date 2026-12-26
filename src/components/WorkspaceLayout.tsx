@@ -34,6 +34,7 @@ import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
 import { PinnedMarquee } from './PinnedMarquee';
 import { SeasonalRibbon } from './SeasonalEffects';
+import { SiteFooter } from './SiteFooter';
 import { UserAvatar } from './UserAvatar';
 import { BoostingPanel } from './workspace/BoostingPanel';
 import { CustomSectionPanel, MarketplacePanel } from './workspace/MarketplacePanel';
@@ -131,47 +132,58 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     ).toFixed(2),
   );
 
+  const sectionLabels = settings?.sectionLabels || {};
+
   const marketplaceNav = [
-    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard, paused: false, badgeTag: '' },
+    {
+      id: 'overview',
+      label: 'Dashboard',
+      icon: LayoutDashboard,
+      paused: false,
+      badgeTag: sectionLabels.overview || '',
+    },
     {
       id: 'marketplace',
       label: 'Marketplace',
       icon: ShoppingBag,
       paused: settings?.enableMarketplace === false,
-      badgeTag: '',
+      badgeTag: sectionLabels.marketplace || '',
     },
     {
       id: 'sms',
       label: 'Buy Number',
       icon: Phone,
       paused: settings?.enableSmsService === false,
-      badgeTag: '',
+      badgeTag: sectionLabels.sms || '',
     },
     {
       id: 'boosting',
       label: 'Social Boosting',
       icon: TrendingUp,
       paused: settings?.enableBoostingService === false,
-      badgeTag: '',
+      badgeTag: sectionLabels.boosting || '',
     },
     ...customSections.map((sec) => ({
       id: `section:${sec.id}`,
       label: sec.name,
       icon: Layers,
       paused: settings?.enableMarketplace === false,
-      badgeTag: sec.badgeTag || '',
+      badgeTag:
+        sectionLabels[`section:${sec.id}`] !== undefined
+          ? sectionLabels[`section:${sec.id}`]
+          : sec.badgeTag || '',
     })),
   ];
 
   const historyNav = [
-    { id: 'orders', label: 'Orders', icon: PackageCheck, badge: ordersCount },
-    { id: 'transactions', label: 'Transaction History', icon: Receipt, badge: 0 },
-    { id: 'wallet', label: 'Wallet & Fund', icon: Wallet, badge: 0 },
-    { id: 'referral', label: 'Refer & Earn', icon: Gift, badge: 0 },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
-    { id: 'tutorials', label: 'Tutorials', icon: BookOpen, badge: 0 },
-    { id: 'support', label: 'Support Desk', icon: LifeBuoy, badge: 0 },
-    { id: 'settings', label: 'Settings', icon: Settings, badge: 0 },
+    { id: 'orders', label: 'Orders', icon: PackageCheck, badge: ordersCount, badgeTag: sectionLabels.orders || '' },
+    { id: 'transactions', label: 'Transaction History', icon: Receipt, badge: 0, badgeTag: sectionLabels.transactions || '' },
+    { id: 'wallet', label: 'Wallet & Fund', icon: Wallet, badge: 0, badgeTag: sectionLabels.wallet || '' },
+    { id: 'referral', label: 'Refer & Earn', icon: Gift, badge: 0, badgeTag: sectionLabels.referral || '' },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount, badgeTag: sectionLabels.notifications || '' },
+    { id: 'tutorials', label: 'Tutorials', icon: BookOpen, badge: 0, badgeTag: sectionLabels.tutorials || '' },
+    { id: 'support', label: 'Support Desk', icon: LifeBuoy, badge: 0, badgeTag: sectionLabels.support || '' },
+    { id: 'settings', label: 'Settings', icon: Settings, badge: 0, badgeTag: sectionLabels.settings || '' },
   ];
 
   const customSectionId = activeTab.startsWith('section:') ? activeTab.slice(8) : null;
@@ -373,11 +385,18 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{item.label}</span>
                   </span>
-                  {item.badge > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white">
-                      {item.badge}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1 shrink-0">
+                    {item.badgeTag && (
+                      <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-extrabold uppercase">
+                        {item.badgeTag}
+                      </span>
+                    )}
+                    {item.badge > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white">
+                        {item.badge}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -581,6 +600,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
               />
             )}
           </main>
+          <SiteFooter className="pb-20 sm:pb-4" />
         </div>
       </div>
 

@@ -18,6 +18,7 @@ import { apiFetch, copyText, formatCountdown, formatNaira } from '../../lib/api'
 import { getSectionCopy } from '../../lib/sectionCopy';
 import { applyFlashSaleDiscount, isFlashSaleActive } from '../../../shared/pricing';
 import type { SmsCountry, SmsOrder, SmsService } from '../../types';
+import { RecentActivityFeed } from '../RecentActivityFeed';
 
 function countryCodeToFlag(code?: string): string {
   const cc = (code || '').trim().toUpperCase();
@@ -709,6 +710,9 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
           )}
         </div>
       </div>
+
+      {/* Live Recent Activity Feed */}
+      <RecentActivityFeed refreshKey={orders.length} />
     </div>
   );
 }

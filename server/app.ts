@@ -595,6 +595,70 @@ export function createApiApp(): express.Express {
     });
   });
 
+  // --- PUBLIC PRIVACY-SAFE RECENT ACTIVITY FEED ---
+  app.get('/api/public/recent-activity', (_req, res) => {
+    const db = store.db;
+    const maskBuyer = (rawName?: string, rawEmail?: string): string => {
+      const source = (rawName || rawEmail || 'User').trim();
+      const lettersOnly = source.replace(/[^a-zA-Z0-9]/g, '');
+      const base = (lettersOnly || source).slice(0, 2);
+      if (!base) return 'Us****';
+      const formatted = base.charAt(0).toUpperCase() + base.slice(1).toLowerCase();
+      return `${formatted}****`;
+    };
+    const userById = new Map(db.users.map((u) => [u.id, u]));
+
+    const activities: Array<{
+      id: string;
+      buyer: string;
+      item: string;
+      kind: 'marketplace' | 'sms' | 'boosting' | 'section';
+      createdAt: string;
+    }> = [];
+
+    for (const v of db.vaultItems) {
+      if (v.adminCleared) continue;
+      const usr = userById.get(v.userId);
+      activities.push({
+        id: `v_${v.id}`,
+        buyer: maskBuyer(v.buyerName || usr?.name, v.buyerEmail || usr?.email),
+        item: v.title || 'Digital Product',
+        kind: v.sourceType === 'section' ? 'section' : 'marketplace',
+        createdAt: v.createdAt,
+      });
+    }
+
+    for (const o of db.smsOrders) {
+      if (o.adminCleared || o.status === 'cancelled' || o.status === 'expired') continue;
+      const usr = userById.get(o.userId);
+      activities.push({
+        id: `s_${o.id}`,
+        buyer: maskBuyer(usr?.name, o.userEmail || usr?.email),
+        item: o.serviceName || 'Virtual Number',
+        kind: 'sms',
+        createdAt: o.createdAt,
+      });
+    }
+
+    for (const b of db.boostingOrders) {
+      if (b.adminCleared || b.status === 'cancelled') continue;
+      const usr = userById.get(b.userId);
+      activities.push({
+        id: `b_${b.id}`,
+        buyer: maskBuyer(usr?.name, b.userEmail || usr?.email),
+        item: b.serviceName || b.platform || 'Social Boost',
+        kind: 'boosting',
+        createdAt: b.createdAt,
+      });
+    }
+
+    activities.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+
+    res.json({ activities: activities.slice(0, 12) });
+  });
+
   // --- AUTH ---
   app.post('/api/auth/login', (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -5601,6 +5665,19 @@ export function createApiApp(): express.Express {
     }
     if (typeof body.dashboardHistoryButtonLabel === 'string') {
       s.dashboardHistoryButtonLabel = body.dashboardHistoryButtonLabel.trim();
+    }
+    if (body.sectionLabels && typeof body.sectionLabels === 'object' && !Array.isArray(body.sectionLabels)) {
+      const nextLabels: Record<string, string> = {};
+      for (const [rawKey, rawVal] of Object.entries(body.sectionLabels as Record<string, unknown>)) {
+        const key = String(rawKey || '').trim().slice(0, 80);
+        if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+        if (typeof rawVal !== 'string') continue;
+        const cleanVal = rawVal.trim().slice(0, 16);
+        if (cleanVal) {
+          nextLabels[key] = cleanVal;
+        }
+      }
+      s.sectionLabels = nextLabels;
     }
 
     const sectionCopyKeys = [

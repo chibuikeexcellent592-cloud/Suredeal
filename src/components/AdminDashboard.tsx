@@ -58,6 +58,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetch, copyText, formatCountdown, formatNaira, resolveApiUrl } from '../lib/api';
+import { SiteFooter } from './SiteFooter';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
 import { UserAvatar } from './UserAvatar';
@@ -4923,6 +4924,7 @@ export function AdminDashboard({
             />
           )}
           </main>
+          <SiteFooter />
         </div>
       </div>
 

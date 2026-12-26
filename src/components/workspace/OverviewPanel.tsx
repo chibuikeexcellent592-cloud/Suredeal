@@ -41,6 +41,7 @@ interface OverviewPanelProps {
   onNavigate: (tab: string) => void;
 }
 
+import { RecentActivityFeed } from '../RecentActivityFeed';
 import { SafeImage } from '../SafeImage';
 
 function getSafeExternalUrl(raw?: string): string | null {
@@ -526,6 +527,9 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
           </div>
         </div>
       </div>
+
+      {/* Live Recent Activity Feed */}
+      <RecentActivityFeed />
 
       {selectedNotice && (
         <div

@@ -195,6 +195,7 @@ export interface PlatformSettings {
   dashboardFundButtonLabel?: string;
   dashboardHistoryButtonLabel?: string;
   dashboardBanners?: DashboardBannerItem[];
+  sectionLabels?: Record<string, string>;
 
   // SMS Panel Tier Settings
   smsPrimeLabel?: string;

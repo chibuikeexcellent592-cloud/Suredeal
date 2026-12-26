@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowUpDown,
   Check,
   ChevronRight,
@@ -30,6 +31,7 @@ import type {
   MarketplaceListing,
   VaultItem,
 } from '../../types';
+import { RecentActivityFeed } from '../RecentActivityFeed';
 import { SafeImage } from '../SafeImage';
 
 interface MarketplacePanelProps {
@@ -45,12 +47,16 @@ function ProductCoverBanner({
   title: string;
   imageUrl?: string;
   popularTag?: string;
-  variant?: 'card' | 'modal';
+  variant?: 'card' | 'modal' | 'page';
 }) {
   return (
     <div
       className={`relative w-full bg-slate-100 dark:bg-slate-800 overflow-hidden ${
-        variant === 'modal' ? 'h-44 sm:h-52' : 'h-20 sm:h-24'
+        variant === 'page'
+          ? 'h-56 sm:h-72 lg:h-80'
+          : variant === 'modal'
+            ? 'h-44 sm:h-52'
+            : 'h-20 sm:h-24'
       }`}
     >
       <SafeImage
@@ -207,6 +213,12 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   useEffect(() => {
     if (!checkoutItem) return;
     setQuantity(1);
+    setPromoCode('');
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setCheckoutItem(null);
     };
@@ -337,8 +349,343 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
 
   const marketplacePaused = catalog?.settings?.enableMarketplace === false;
 
+  if (checkoutItem) {
+    const flash = applyFlashSaleDiscount(checkoutItem.price, catalog?.settings, 'marketplace');
+    const totalFinal = flash.finalAmount * Math.max(1, quantity);
+    const totalRaw = checkoutItem.price * Math.max(1, quantity);
+
+    return (
+      <div className="space-y-6 pb-8">
+        {/* Top Back Navigation & Breadcrumb */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setCheckoutItem(null)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 shadow-2xs transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            Back to Marketplace
+          </button>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-full">
+            Marketplace / <span className="font-semibold">{checkoutItem.category}</span> /{' '}
+            <span className="text-slate-800 dark:text-slate-200 font-semibold">
+              {checkoutItem.title}
+            </span>
+          </p>
+        </div>
+
+        {marketplacePaused && (
+          <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs font-semibold text-amber-800 dark:text-amber-300">
+            {getSectionCopy(catalog?.settings, 'marketplacePausedText', { symbol })}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Full Product Media & Details */}
+          <div className="lg:col-span-7 space-y-5">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-xs">
+              <ProductCoverBanner
+                title={checkoutItem.title}
+                imageUrl={checkoutItem.imageUrl}
+                popularTag={
+                  catalog?.settings?.showPopularBadges !== false
+                    ? checkoutItem.popularTag
+                    : undefined
+                }
+                variant="page"
+              />
+
+              <div className="p-5 sm:p-7 space-y-6">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold uppercase tracking-wider">
+                      <Lock className="w-3 h-3" />
+                      {checkoutItem.category} · {checkoutItem.deliveryType}
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${
+                        checkoutItem.stock > 0
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {checkoutItem.stock > 0
+                        ? `${checkoutItem.stock} in stock`
+                        : 'Out of stock'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3.5">
+                    <ProductInlineLogo
+                      title={checkoutItem.title}
+                      logoUrl={checkoutItem.logoUrl}
+                      bounceLogo={checkoutItem.bounceLogo}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                        {checkoutItem.title}
+                      </h1>
+                      {checkoutItem.shortSpec && (
+                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                          {checkoutItem.shortSpec}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Product Description */}
+                <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Product Description
+                  </h2>
+                  <p className="text-sm sm:text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                    {checkoutItem.description || checkoutItem.shortSpec}
+                  </p>
+                </div>
+
+                {/* Features */}
+                {checkoutItem.features.length > 0 && (
+                  <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      What&apos;s Included
+                    </h2>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                      {checkoutItem.features.map((f, idx) => (
+                        <li
+                          key={idx}
+                          className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800"
+                        >
+                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Admin-Authored Buy Page Warning Box */}
+                <div
+                  className={`p-4 sm:p-5 rounded-2xl border space-y-1.5 ${
+                    activeWarningLevel === 'info'
+                      ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                  }`}
+                >
+                  <div
+                    className={`flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider ${
+                      activeWarningLevel === 'info'
+                        ? 'text-sky-800 dark:text-sky-300'
+                        : 'text-amber-800 dark:text-amber-300'
+                    }`}
+                  >
+                    {activeWarningLevel === 'info' ? (
+                      <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    )}
+                    <span>
+                      {activeWarningLevel === 'info'
+                        ? 'Buyer Guide & Info'
+                        : 'Important Buyer Warning'}
+                    </span>
+                  </div>
+                  <p
+                    className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line ${
+                      activeWarningLevel === 'info'
+                        ? 'text-sky-900 dark:text-sky-100'
+                        : 'text-amber-900 dark:text-amber-100'
+                    }`}
+                  >
+                    {activeBuyWarning}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Sticky Order Summary & Checkout */}
+          <div className="lg:col-span-5 lg:sticky lg:top-24">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
+              <div className="space-y-1 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Price per unit
+                </p>
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <span className="font-display text-3xl font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
+                    {formatNaira(flash.finalAmount, symbol)}
+                  </span>
+                  {flash.active && flash.finalAmount < checkoutItem.price && (
+                    <>
+                      <span className="font-mono text-sm line-through text-slate-400 tabular-nums">
+                        {formatNaira(checkoutItem.price, symbol)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-sky-400 text-xs font-bold">
+                        -{flash.discountPercent}% OFF
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Quantity Selector */}
+              {checkoutItem.stock > 0 && (
+                <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        Select Quantity
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {checkoutItem.stock} available now
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={quantity <= 1}
+                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                        aria-label="Decrease quantity"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={checkoutItem.stock}
+                        value={quantity}
+                        onChange={(e) => {
+                          const parsed = Math.floor(Number(e.target.value));
+                          if (!Number.isFinite(parsed) || parsed < 1) {
+                            setQuantity(1);
+                          } else {
+                            setQuantity(Math.min(checkoutItem.stock, parsed));
+                          }
+                        }}
+                        className="w-14 h-9 text-center text-sm font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                        aria-label="Purchase quantity"
+                      />
+                      <button
+                        type="button"
+                        disabled={quantity >= checkoutItem.stock}
+                        onClick={() =>
+                          setQuantity((q) => Math.min(checkoutItem.stock, q + 1))
+                        }
+                        className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                        aria-label="Increase quantity"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {checkoutItem.stock > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[1, 2, 5, 10]
+                        .filter((n) => n <= checkoutItem.stock)
+                        .map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setQuantity(preset)}
+                            className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                              quantity === preset
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                            }`}
+                          >
+                            {preset}x
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Promo Code Input */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Promo Code (Optional)
+                </label>
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-600">
+                  <Tag className="w-4 h-4 text-slate-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. SURE10"
+                    className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm font-mono uppercase text-slate-900 dark:text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Total Payable */}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500">
+                      Total Payable {quantity > 1 ? `(${quantity} units)` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {formatNaira(totalFinal, symbol)}
+                    </p>
+                    {flash.active && totalFinal < totalRaw && (
+                      <span className="font-mono text-xs line-through text-slate-400 tabular-nums">
+                        {formatNaira(totalRaw, symbol)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={
+                    buyingId === checkoutItem.id ||
+                    checkoutItem.stock <= 0 ||
+                    quantity < 1 ||
+                    quantity > checkoutItem.stock ||
+                    marketplacePaused
+                  }
+                  onClick={() => handleConfirmPurchase(checkoutItem)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-700 hover:to-sky-600 disabled:opacity-50 rounded-2xl shadow-md shadow-blue-500/20 cursor-pointer transition-all"
+                >
+                  <Zap className="w-4 h-4" />
+                  {marketplacePaused
+                    ? 'Purchases Paused'
+                    : checkoutItem.stock <= 0
+                      ? 'Out of Stock'
+                      : buyingId === checkoutItem.id
+                        ? 'Delivering...'
+                        : quantity > 1
+                          ? `Buy ${quantity} Units Now`
+                          : 'Confirm & Buy Now'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="flex items-center gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Instant Vault Delivery</span>
+                </div>
+                <div className="flex items-center gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                  <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span>Verified Credentials</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-6 pb-20 relative">
+    <div className="space-y-6 pb-8 relative">
       {/* Header Row with Store / Vault toggle */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -717,262 +1064,8 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
         </div>
       )}
 
-      {/* Buy Checkout & Admin Warning Modal */}
-      {checkoutItem && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setCheckoutItem(null)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl my-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative">
-              <ProductCoverBanner
-                title={checkoutItem.title}
-                imageUrl={checkoutItem.imageUrl}
-                variant="modal"
-              />
-              <button
-                type="button"
-                onClick={() => setCheckoutItem(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 dark:bg-slate-900/90 text-slate-600 dark:text-slate-200 flex items-center justify-center shadow-sm cursor-pointer"
-                aria-label="Close checkout"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                    {checkoutItem.category} · {checkoutItem.deliveryType}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-500">
-                    {checkoutItem.stock} available
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 mt-1.5">
-                  <ProductInlineLogo
-                    title={checkoutItem.title}
-                    logoUrl={checkoutItem.logoUrl}
-                    bounceLogo={checkoutItem.bounceLogo}
-                    size="md"
-                  />
-                  <h2 className="font-display text-xl font-extrabold text-slate-900 dark:text-white min-w-0">
-                    {checkoutItem.title}
-                  </h2>
-                </div>
-              </div>
-
-              {/* Admin-edited Description */}
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Product Description
-                </p>
-                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                  {checkoutItem.description || checkoutItem.shortSpec}
-                </p>
-              </div>
-
-              {/* Features */}
-              {checkoutItem.features.length > 0 && (
-                <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
-                  {checkoutItem.features.map((f, idx) => (
-                    <li key={idx} className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {/* Admin-Authored Buy Page Warning Box */}
-              <div
-                className={`p-4 rounded-2xl border space-y-1.5 ${
-                  activeWarningLevel === 'info'
-                    ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800'
-                    : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
-                }`}
-              >
-                <div
-                  className={`flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider ${
-                    activeWarningLevel === 'info'
-                      ? 'text-sky-800 dark:text-sky-300'
-                      : 'text-amber-800 dark:text-amber-300'
-                  }`}
-                >
-                  {activeWarningLevel === 'info' ? (
-                    <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  )}
-                  <span>
-                    {activeWarningLevel === 'info' ? 'Buyer Guide & Info' : 'Important Buyer Warning'}
-                  </span>
-                </div>
-                <p
-                  className={`text-xs leading-relaxed whitespace-pre-line ${
-                    activeWarningLevel === 'info'
-                      ? 'text-sky-900 dark:text-sky-100'
-                      : 'text-amber-900 dark:text-amber-100'
-                  }`}
-                >
-                  {activeBuyWarning}
-                </p>
-              </div>
-
-              {/* Quantity Selector */}
-              {checkoutItem.stock > 0 && (
-                <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                        Select Quantity
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {formatNaira(
-                          applyFlashSaleDiscount(checkoutItem.price, catalog?.settings, 'marketplace')
-                            .finalAmount,
-                          symbol,
-                        )}{' '}
-                        each · {checkoutItem.stock} in stock
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={quantity <= 1}
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                        className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-                        aria-label="Decrease quantity"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={checkoutItem.stock}
-                        value={quantity}
-                        onChange={(e) => {
-                          const parsed = Math.floor(Number(e.target.value));
-                          if (!Number.isFinite(parsed) || parsed < 1) {
-                            setQuantity(1);
-                          } else {
-                            setQuantity(Math.min(checkoutItem.stock, parsed));
-                          }
-                        }}
-                        className="w-14 h-8 text-center text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                        aria-label="Purchase quantity"
-                      />
-                      <button
-                        type="button"
-                        disabled={quantity >= checkoutItem.stock}
-                        onClick={() =>
-                          setQuantity((q) => Math.min(checkoutItem.stock, q + 1))
-                        }
-                        className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-                        aria-label="Increase quantity"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {checkoutItem.stock > 1 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[1, 2, 5, 10]
-                        .filter((n) => n <= checkoutItem.stock)
-                        .map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => setQuantity(preset)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                              quantity === preset
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
-                            }`}
-                          >
-                            {preset}x
-                          </button>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Promo Code Input */}
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-600">
-                  <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={promoCode}
-                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                    placeholder="Optional Promo Code (e.g. SURE10)"
-                    className="flex-1 min-w-0 bg-transparent text-xs font-mono uppercase text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Total Payable {quantity > 1 ? `(${quantity} units)` : ''}
-                  </p>
-                  {(() => {
-                    const flash = applyFlashSaleDiscount(
-                      checkoutItem.price,
-                      catalog?.settings,
-                      'marketplace',
-                    );
-                    const totalFinal = flash.finalAmount * Math.max(1, quantity);
-                    const totalRaw = checkoutItem.price * Math.max(1, quantity);
-                    return (
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <p className="font-display text-2xl font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
-                          {formatNaira(totalFinal, symbol)}
-                        </p>
-                        {flash.active && totalFinal < totalRaw && (
-                          <span className="font-mono text-xs line-through text-slate-400 tabular-nums">
-                            {formatNaira(totalRaw, symbol)}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={
-                    buyingId === checkoutItem.id ||
-                    checkoutItem.stock <= 0 ||
-                    quantity < 1 ||
-                    quantity > checkoutItem.stock ||
-                    marketplacePaused
-                  }
-                  onClick={() => handleConfirmPurchase(checkoutItem)}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-700 hover:to-sky-600 disabled:opacity-50 rounded-xl shadow-md cursor-pointer"
-                >
-                  <Zap className="w-4 h-4" />
-                  {marketplacePaused
-                    ? 'Purchases Paused'
-                    : checkoutItem.stock <= 0
-                      ? 'Out of Stock'
-                      : buyingId === checkoutItem.id
-                        ? 'Delivering...'
-                        : quantity > 1
-                          ? `Buy ${quantity} Units`
-                          : 'Confirm & Buy Now'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Live Recent Activity Feed */}
+      <RecentActivityFeed refreshKey={vault.length} />
     </div>
   );
 }
@@ -998,6 +1091,11 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
   useEffect(() => {
     if (!selectedProd) return;
     setSecQty(1);
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSelectedProd(null);
     };
@@ -1043,6 +1141,190 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
   }
   if (!section) {
     return <div className="py-12 text-sm text-slate-500">Section unavailable.</div>;
+  }
+
+  if (selectedProd) {
+    const flash = applyFlashSaleDiscount(selectedProd.price, catalog?.settings, 'marketplace');
+    const warningLevel =
+      selectedProd.buyWarningLevel ||
+      section.defaultBuyWarningLevel ||
+      catalog?.settings?.defaultBuyWarningLevel ||
+      'serious';
+    const warningText =
+      selectedProd.buyWarning || section.defaultBuyWarning || defaultBuyWarning;
+
+    return (
+      <div className="space-y-6 pb-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setSelectedProd(null)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 shadow-2xs transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            Back to {section.name}
+          </button>
+          <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-full">
+            {section.name} /{' '}
+            <span className="text-slate-800 dark:text-slate-200 font-semibold">
+              {selectedProd.title}
+            </span>
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-xs">
+            <ProductCoverBanner
+              title={selectedProd.title}
+              imageUrl={selectedProd.imageUrl}
+              variant="page"
+            />
+            <div className="p-5 sm:p-7 space-y-5">
+              <div className="space-y-2">
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-bold uppercase tracking-wider">
+                  {section.name}
+                </span>
+                <div className="flex items-center gap-3.5">
+                  <ProductInlineLogo
+                    title={selectedProd.title}
+                    logoUrl={selectedProd.logoUrl}
+                    bounceLogo={selectedProd.bounceLogo}
+                    size="md"
+                  />
+                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                    {selectedProd.title}
+                  </h1>
+                </div>
+              </div>
+              <p className="text-sm sm:text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                {selectedProd.description || selectedProd.shortSpec}
+              </p>
+              {warningText && (
+                <div
+                  className={`p-4 sm:p-5 rounded-2xl border space-y-1.5 ${
+                    warningLevel === 'info'
+                      ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                  }`}
+                >
+                  <p
+                    className={`text-xs font-extrabold uppercase flex items-center gap-1.5 ${
+                      warningLevel === 'info'
+                        ? 'text-sky-800 dark:text-sky-300'
+                        : 'text-amber-800 dark:text-amber-300'
+                    }`}
+                  >
+                    {warningLevel === 'info' ? (
+                      <Info className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    )}
+                    {warningLevel === 'info' ? 'Buyer Guide & Info' : 'Important Buyer Warning'}
+                  </p>
+                  <p
+                    className={`text-xs sm:text-sm whitespace-pre-line ${
+                      warningLevel === 'info'
+                        ? 'text-sky-900 dark:text-sky-100'
+                        : 'text-amber-900 dark:text-amber-100'
+                    }`}
+                  >
+                    {warningText}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 lg:sticky lg:top-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
+            <div className="pb-4 border-b border-slate-100 dark:border-slate-800">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Price per unit
+              </p>
+              <span className="font-display text-3xl font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
+                {formatNaira(flash.finalAmount, symbol)}
+              </span>
+            </div>
+
+            {selectedProd.stock > 0 && (
+              <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                    Quantity
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {selectedProd.stock} in stock
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={secQty <= 1}
+                    onClick={() => setSecQty((q) => Math.max(1, q - 1))}
+                    className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                    aria-label="Decrease quantity"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={selectedProd.stock}
+                    value={secQty}
+                    onChange={(e) => {
+                      const parsed = Math.floor(Number(e.target.value));
+                      if (!Number.isFinite(parsed) || parsed < 1) {
+                        setSecQty(1);
+                      } else {
+                        setSecQty(Math.min(selectedProd.stock, parsed));
+                      }
+                    }}
+                    className="w-14 h-9 text-center text-sm font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    aria-label="Purchase quantity"
+                  />
+                  <button
+                    type="button"
+                    disabled={secQty >= selectedProd.stock}
+                    onClick={() => setSecQty((q) => Math.min(selectedProd.stock, q + 1))}
+                    className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                    aria-label="Increase quantity"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500">
+                  Total Payable {secQty > 1 ? `(${secQty} units)` : ''}
+                </span>
+                <span className="font-display text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                  {formatNaira(flash.finalAmount * Math.max(1, secQty), symbol)}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  buyingId === selectedProd.id ||
+                  selectedProd.stock <= 0 ||
+                  secQty < 1 ||
+                  secQty > selectedProd.stock
+                }
+                onClick={() => handleBuy(selectedProd)}
+                className="w-full py-3.5 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-700 hover:to-sky-600 disabled:opacity-50 rounded-2xl shadow-md cursor-pointer"
+              >
+                {buyingId === selectedProd.id
+                  ? 'Delivering...'
+                  : secQty > 1
+                    ? `Buy ${secQty} Units Now`
+                    : 'Confirm & Buy Now'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -1117,182 +1399,6 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
               </div>
             </article>
           );})}
-        </div>
-      )}
-
-      {selectedProd && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setSelectedProd(null)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl my-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative">
-              <ProductCoverBanner
-                title={selectedProd.title}
-                imageUrl={selectedProd.imageUrl}
-                variant="modal"
-              />
-              <button
-                type="button"
-                onClick={() => setSelectedProd(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 dark:bg-slate-900/90 text-slate-600 dark:text-slate-200 flex items-center justify-center shadow-sm cursor-pointer"
-                aria-label="Close modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold uppercase text-blue-600">{section.name}</p>
-                  <div className="flex items-center gap-3 mt-1.5">
-                    <ProductInlineLogo
-                      title={selectedProd.title}
-                      logoUrl={selectedProd.logoUrl}
-                      bounceLogo={selectedProd.bounceLogo}
-                      size="md"
-                    />
-                    <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white min-w-0">
-                      {selectedProd.title}
-                    </h2>
-                  </div>
-                </div>
-              </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {selectedProd.description || selectedProd.shortSpec}
-            </p>
-            {(() => {
-              const warningLevel =
-                selectedProd.buyWarningLevel ||
-                section.defaultBuyWarningLevel ||
-                catalog?.settings?.defaultBuyWarningLevel ||
-                'serious';
-              const warningText =
-                selectedProd.buyWarning || section.defaultBuyWarning || defaultBuyWarning;
-              if (!warningText) return null;
-              return (
-                <div
-                  className={`p-4 rounded-2xl border space-y-1 ${
-                    warningLevel === 'info'
-                      ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800'
-                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
-                  }`}
-                >
-                  <p
-                    className={`text-xs font-extrabold uppercase flex items-center gap-1.5 ${
-                      warningLevel === 'info'
-                        ? 'text-sky-800 dark:text-sky-300'
-                        : 'text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    {warningLevel === 'info' ? (
-                      <Info className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                    ) : (
-                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                    )}
-                    {warningLevel === 'info' ? 'Buyer Guide & Info' : 'Important Buyer Warning'}
-                  </p>
-                  <p
-                    className={`text-xs whitespace-pre-line ${
-                      warningLevel === 'info'
-                        ? 'text-sky-900 dark:text-sky-100'
-                        : 'text-amber-900 dark:text-amber-100'
-                    }`}
-                  >
-                    {warningText}
-                  </p>
-                </div>
-              );
-            })()}
-            {selectedProd.stock > 0 && (
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    Quantity
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {formatNaira(
-                      applyFlashSaleDiscount(selectedProd.price, catalog?.settings, 'marketplace')
-                        .finalAmount,
-                      symbol,
-                    )}{' '}
-                    each · {selectedProd.stock} in stock
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={secQty <= 1}
-                    onClick={() => setSecQty((q) => Math.max(1, q - 1))}
-                    className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-                    aria-label="Decrease quantity"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={selectedProd.stock}
-                    value={secQty}
-                    onChange={(e) => {
-                      const parsed = Math.floor(Number(e.target.value));
-                      if (!Number.isFinite(parsed) || parsed < 1) {
-                        setSecQty(1);
-                      } else {
-                        setSecQty(Math.min(selectedProd.stock, parsed));
-                      }
-                    }}
-                    className="w-14 h-8 text-center text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                    aria-label="Purchase quantity"
-                  />
-                  <button
-                    type="button"
-                    disabled={secQty >= selectedProd.stock}
-                    onClick={() => setSecQty((q) => Math.min(selectedProd.stock, q + 1))}
-                    className="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-                    aria-label="Increase quantity"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Total {secQty > 1 ? `(${secQty} units)` : ''}
-                </p>
-                <span className="font-display text-xl font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
-                  {formatNaira(
-                    applyFlashSaleDiscount(selectedProd.price, catalog?.settings, 'marketplace')
-                      .finalAmount * Math.max(1, secQty),
-                    symbol,
-                  )}
-                </span>
-              </div>
-              <button
-                type="button"
-                disabled={
-                  buyingId === selectedProd.id ||
-                  selectedProd.stock <= 0 ||
-                  secQty < 1 ||
-                  secQty > selectedProd.stock
-                }
-                onClick={() => handleBuy(selectedProd)}
-                className="px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl cursor-pointer"
-              >
-                {buyingId === selectedProd.id
-                  ? 'Delivering...'
-                  : secQty > 1
-                    ? `Buy ${secQty} Units`
-                    : 'Confirm & Buy Now'}
-              </button>
-            </div>
-            </div>
-          </div>
         </div>
       )}
     </div>

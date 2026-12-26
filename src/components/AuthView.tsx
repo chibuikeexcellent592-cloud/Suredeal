@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import type { PublicUser } from '../types';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
+import { SiteFooter } from './SiteFooter';
 
 interface AuthViewProps {
   initialMode: 'login' | 'signup';
@@ -226,7 +227,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-center items-center px-6 py-12 bg-[var(--site-bg)]">
+    <div className="min-h-screen flex flex-col bg-[var(--site-bg)]">
+      <div className="flex-1 flex flex-col justify-center items-center px-6 py-12">
       <div className="w-full max-w-md">
         <button
           type="button"
@@ -514,6 +516,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
           )}
         </div>
       </div>
+      </div>
+      <SiteFooter />
     </div>
   );
 }
