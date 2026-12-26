@@ -8,7 +8,6 @@ import {
   Copy,
   Info,
   KeyRound,
-  LayoutGrid,
   Lock,
   Minus,
   Plus,
@@ -185,23 +184,6 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<'featured' | 'price_asc' | 'price_desc' | 'name_asc'>('featured');
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [gridSize, setGridSize] = useState<'compact' | 'medium' | 'large'>(() => {
-    try {
-      const saved = window.localStorage.getItem('sd_market_grid_size');
-      if (saved === 'compact' || saved === 'medium' || saved === 'large') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return 'compact';
-  });
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('sd_market_grid_size', gridSize);
-    } catch {
-      // ignore storage errors
-    }
-  }, [gridSize]);
 
   // Checkout / Buy Modal State
   const [checkoutItem, setCheckoutItem] = useState<MarketplaceListing | null>(null);
@@ -358,12 +340,6 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
     } finally {
       setBuyingId(null);
     }
-  };
-
-  const cycleGridSize = () => {
-    setGridSize((prev) =>
-      prev === 'compact' ? 'medium' : prev === 'medium' ? 'large' : 'compact',
-    );
   };
 
   const hasActiveFilters =
@@ -787,7 +763,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
 
       {tab === 'store' ? (
         <>
-          {/* Responsive Search, Resize, Filter & Sort Toolbar */}
+          {/* Responsive Search, Filter & Sort Toolbar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-3.5 sm:p-5 shadow-xs space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
               <div className="flex-1 min-w-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-white focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-500">
@@ -844,23 +820,10 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                 >
                   In stock
                 </button>
-
-                <button
-                  type="button"
-                  onClick={cycleGridSize}
-                  className="h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 shrink-0 cursor-pointer"
-                  title="Resize product cards (Compact / Medium / Large)"
-                  aria-label="Resize product cards"
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                  <span className="inline">
-                    {gridSize === 'compact' ? '4×' : gridSize === 'medium' ? '3×' : '2×'}
-                  </span>
-                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
                 Popular:
               </span>
@@ -981,16 +944,8 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                     </button>
                   </div>
 
-                  {/* Responsive Product Card Grid with resizable Compact / Medium / Large modes */}
-                  <div
-                    className={`grid ${
-                      gridSize === 'compact'
-                        ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5'
-                        : gridSize === 'medium'
-                          ? 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4'
-                          : 'grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5'
-                    }`}
-                  >
+                  {/* Responsive 3× Product Card Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                     {items.map((item) => {
                       const flash = applyFlashSaleDiscount(item.price, catalog?.settings, 'marketplace');
                       return (
@@ -1004,7 +959,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                         <ProductCoverBanner
                           title={item.title}
                           imageUrl={item.imageUrl}
-                          variant={gridSize}
+                          variant="medium"
                           popularTag={
                             catalog?.settings?.showPopularBadges !== false
                               ? item.popularTag
@@ -1030,10 +985,6 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                             </div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-1">
                               {item.shortSpec}
-                            </p>
-                            <p className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-                              <ShieldCheck className="w-3 h-3 shrink-0" />
-                              <span>Refund if undelivered</span>
                             </p>
                           </div>
 
@@ -1473,7 +1424,7 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
           No active products in this section yet.
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {section.products.map((prod) => {
             const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
             return (
@@ -1485,7 +1436,7 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
               <ProductCoverBanner
                 title={prod.title}
                 imageUrl={prod.imageUrl}
-                variant="compact"
+                variant="medium"
               />
               <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
                 <div>
@@ -1503,10 +1454,6 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                     </h3>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">{prod.shortSpec}</p>
-                  <p className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheck className="w-3 h-3 shrink-0" />
-                    <span>Refund if undelivered</span>
-                  </p>
                 </div>
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                   <div className="flex items-baseline gap-1 flex-wrap min-w-0">
