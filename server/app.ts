@@ -140,6 +140,14 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
     res.status(503).json({ error: 'Platform is currently in maintenance mode.' });
     return;
   }
+  if (
+    store.db.settings.requireEmailVerification !== false &&
+    user.role !== 'admin' &&
+    user.emailVerified === false
+  ) {
+    res.status(403).json({ error: 'Please verify your email address to access your account.' });
+    return;
+  }
   req.currentUser = user;
   next();
 }
@@ -286,7 +294,7 @@ function safeEqualStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-const OTP_EXPIRES_IN_MINUTES = 5;
+const OTP_EXPIRES_IN_MINUTES = 10;
 const OTP_EXPIRES_MS = OTP_EXPIRES_IN_MINUTES * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_VERIFY_ATTEMPTS = 5;
@@ -1100,6 +1108,14 @@ export function createApiApp(): express.Express {
   app.get('/api/auth/me', (req: AuthedRequest, res) => {
     const user = resolveAuthedUser(req, res);
     if (!user) return;
+    if (
+      store.db.settings.requireEmailVerification !== false &&
+      user.role !== 'admin' &&
+      user.emailVerified === false
+    ) {
+      res.status(403).json({ error: 'Please verify your email address to access your account.' });
+      return;
+    }
     res.json({
       user: toPublicUser(user),
       maintenanceMode: Boolean(store.db.settings.maintenanceMode),

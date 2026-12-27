@@ -205,7 +205,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
           setVerifyEmail(targetEmail);
           setVerifySessionId(res.sessionId);
           setOtpDigits(['', '', '', '', '', '']);
-          setExpiresAt(res.expiresAt || Date.now() + 5 * 60 * 1000);
+          setExpiresAt(res.expiresAt || Date.now() + 10 * 60 * 1000);
           setResendCooldown(res.cooldownSeconds ?? 60);
           setVerifyInfo(
             res.message || 'We’ve sent a 6-digit verification code to your email address.',
@@ -332,7 +332,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
         return;
       }
       setOtpDigits(['', '', '', '', '', '']);
-      setExpiresAt(res.expiresAt || Date.now() + 5 * 60 * 1000);
+      setExpiresAt(res.expiresAt || Date.now() + 10 * 60 * 1000);
       setResendCooldown(res.cooldownSeconds ?? 60);
       setVerifyInfo(
         res.message || 'We’ve sent a 6-digit verification code to your email address.',
@@ -472,7 +472,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                   ))}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center mt-2">
-                  Check your inbox and spam/junk folder. Codes expire after 5 minutes.
+                  Check your inbox and spam/junk folder. Codes expire after 10 minutes.
                 </p>
               </div>
 

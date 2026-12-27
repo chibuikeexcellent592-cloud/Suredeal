@@ -72,6 +72,8 @@ export interface WorkerEnv {
   SESSION_SECRET?: string;
   GEMINI_API_KEY?: string;
   RESEND_API_KEY?: string;
+  RESEND_FROM?: string;
+  SMTP_FROM?: string;
   GOOGLE_CLIENT_ID?: string;
   CORS_ORIGIN?: string;
 }
@@ -96,7 +98,7 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'settings',
 ];
 
-const OTP_EXPIRES_IN_MINUTES = 5;
+const OTP_EXPIRES_IN_MINUTES = 10;
 const OTP_EXPIRES_MS = OTP_EXPIRES_IN_MINUTES * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_VERIFY_ATTEMPTS = 5;
@@ -740,6 +742,20 @@ export class SureDealStoreDO {
         ),
       };
     }
+    if (
+      db.settings.requireEmailVerification !== false &&
+      user.role !== 'admin' &&
+      user.emailVerified === false
+    ) {
+      return {
+        errorResponse: jsonResponse(
+          { error: 'Please verify your email address to access your account.' },
+          403,
+          request,
+          this.env,
+        ),
+      };
+    }
     return { user };
   }
 
@@ -1254,6 +1270,7 @@ export class SureDealStoreDO {
             expiresInMinutes: OTP_EXPIRES_IN_MINUTES,
             settings: db.settings,
             envResendApiKey: this.env.RESEND_API_KEY,
+            envResendFrom: this.env.RESEND_FROM || this.env.SMTP_FROM,
           });
 
           if (!mailRes.delivered) {
@@ -1437,6 +1454,7 @@ export class SureDealStoreDO {
           expiresInMinutes: OTP_EXPIRES_IN_MINUTES,
           settings: db.settings,
           envResendApiKey: this.env.RESEND_API_KEY,
+          envResendFrom: this.env.RESEND_FROM || this.env.SMTP_FROM,
         });
 
         if (!mailRes.delivered) {
@@ -3435,6 +3453,7 @@ export class SureDealStoreDO {
                 html: `<div style="font-family:sans-serif;padding:24px;color:#0F172A;"><h2 style="margin:0 0 12px;">${safeTitleHtml}</h2><p style="white-space:pre-line;line-height:1.6;">${safeMessageHtml}</p></div>`,
                 settings: db.settings,
                 envResendApiKey: this.env.RESEND_API_KEY,
+                envResendFrom: this.env.RESEND_FROM || this.env.SMTP_FROM,
               });
               if (mailRes.delivered) sentEmails += 1;
             }
@@ -5725,6 +5744,7 @@ export class SureDealStoreDO {
               html: `<div style="font-family:sans-serif;padding:24px;color:#0F172A;"><h2 style="margin:0 0 12px;">${safeSubject}</h2><p style="white-space:pre-line;line-height:1.6;">${safeBody}</p></div>`,
               settings: db.settings,
               envResendApiKey: this.env.RESEND_API_KEY,
+              envResendFrom: this.env.RESEND_FROM || this.env.SMTP_FROM,
             }),
           );
           return okJson({ log }, 201);
