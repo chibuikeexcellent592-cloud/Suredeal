@@ -268,10 +268,10 @@ function requireAdminScope(...allowedTabs: AdminFeatureTab[]) {
   };
 }
 
-function hashVerificationCode(email: string, code: string): string {
+function hashVerificationCode(email: string, sessionId: string, code: string): string {
   return crypto
     .createHmac('sha256', TOKEN_SECRET)
-    .update(`${email.toLowerCase()}:${code}`)
+    .update(`${email.toLowerCase()}:${sessionId}:${code}`)
     .digest('hex');
 }
 
@@ -279,12 +279,26 @@ function generateSixDigitCode(): string {
   return String(crypto.randomInt(100000, 1000000));
 }
 
+function safeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+const OTP_EXPIRES_IN_MINUTES = 5;
+const OTP_EXPIRES_MS = OTP_EXPIRES_IN_MINUTES * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_VERIFY_ATTEMPTS = 5;
+const OTP_MAX_RESENDS = 5;
+
 function createRegisteredUserRecord(params: {
   name: string;
   email: string;
   passwordHash: string;
   referralCodeInput?: string;
   authProvider: 'email' | 'google';
+  emailVerifiedAt?: string;
   avatarUrl?: string;
 }): StoredUser {
   const now = new Date().toISOString();
@@ -305,6 +319,7 @@ function createRegisteredUserRecord(params: {
     role: 'user',
     authProvider: params.authProvider,
     emailVerified: true,
+    emailVerifiedAt: params.emailVerifiedAt || now,
     avatarUrl: params.avatarUrl || undefined,
     balance: welcomeBonus,
     status: 'active',
@@ -686,6 +701,16 @@ export function createApiApp(): express.Express {
       });
       return;
     }
+    if (
+      store.db.settings.requireEmailVerification !== false &&
+      user.role !== 'admin' &&
+      user.emailVerified === false
+    ) {
+      res.status(403).json({
+        error: 'Please verify your email address before signing in.',
+      });
+      return;
+    }
     user.lastLoginAt = new Date().toISOString();
     store.save();
     const token = signToken(user.id);
@@ -743,19 +768,38 @@ export function createApiApp(): express.Express {
 
     if (store.db.settings.requireEmailVerification !== false) {
       const nowMs = Date.now();
+      const existingPending = (store.db.pendingSignups || []).find(
+        (p) => p.email.toLowerCase() === email && p.expiresAt > nowMs,
+      );
+      if (existingPending && existingPending.lastSentAt > 0 && nowMs - existingPending.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+        const waitSec = Math.ceil(
+          (OTP_RESEND_COOLDOWN_MS - (nowMs - existingPending.lastSentAt)) / 1000,
+        );
+        res.status(429).json({
+          error: `A verification code was recently sent. Please wait ${waitSec}s before requesting a new one.`,
+          cooldownSeconds: waitSec,
+        });
+        return;
+      }
+
+      const sessionId = crypto.randomBytes(24).toString('hex');
+      const code = generateSixDigitCode();
+      const expiresAt = nowMs + OTP_EXPIRES_MS;
+
+      // Invalidate any prior pending OTP codes for this email and prune expired entries
       store.db.pendingSignups = (store.db.pendingSignups || []).filter(
         (p) => p.expiresAt > nowMs && p.email.toLowerCase() !== email,
       );
-      const code = generateSixDigitCode();
-      const expiresInMinutes = 15;
       store.db.pendingSignups.unshift({
         email,
         name,
         passwordHash,
         referralCodeInput: referralCodeInput || undefined,
-        codeHash: hashVerificationCode(email, code),
-        expiresAt: nowMs + expiresInMinutes * 60 * 1000,
+        sessionId,
+        codeHash: hashVerificationCode(email, sessionId, code),
+        expiresAt,
         attempts: 0,
+        resendCount: 0,
         lastSentAt: nowMs,
       });
       store.save();
@@ -764,18 +808,33 @@ export function createApiApp(): express.Express {
         to: email,
         name,
         code,
-        expiresInMinutes,
+        expiresInMinutes: OTP_EXPIRES_IN_MINUTES,
         settings: store.db.settings,
       });
+
+      if (!mailRes.delivered) {
+        // Do not leave an undelivered pending code active or pretend delivery succeeded
+        store.db.pendingSignups = (store.db.pendingSignups || []).filter(
+          (p) => p.sessionId !== sessionId,
+        );
+        store.save();
+        res.status(502).json({
+          mailSent: false,
+          error:
+            mailRes.error ||
+            'Email delivery failed. Please check your email address and try again.',
+        });
+        return;
+      }
 
       res.json({
         requiresVerification: true,
         email,
-        mailSent: mailRes.delivered,
-        message: mailRes.delivered
-          ? `We sent a 6-digit verification code to ${email}. Enter it below to activate your account.`
-          : mailRes.error ||
-            'Email delivery could not be completed. Please try again or contact our team for support.',
+        sessionId,
+        expiresAt,
+        cooldownSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+        mailSent: true,
+        message: 'We’ve sent a 6-digit verification code to your email address.',
       });
       return;
     }
@@ -794,6 +853,7 @@ export function createApiApp(): express.Express {
 
   app.post('/api/auth/signup/verify', (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
+    const sessionId = String(req.body?.sessionId || '').trim();
     const code = String(req.body?.code || '').trim().replace(/\s+/g, '');
     if (!email || !/^\d{6}$/.test(code)) {
       res.status(400).json({ error: 'Enter the 6-digit verification code sent to your email.' });
@@ -806,13 +866,20 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'No pending verification found for this email. Please sign up again.' });
       return;
     }
-    if (nowMs > pending.expiresAt) {
-      store.db.pendingSignups = pendingList.filter((p) => p.email.toLowerCase() !== email);
-      store.save();
-      res.status(400).json({ error: 'Verification code has expired. Please request a new code.' });
+    if (!sessionId || !pending.sessionId || !safeEqualStrings(pending.sessionId, sessionId)) {
+      res.status(403).json({
+        error: 'Verification session mismatch. Please restart registration.',
+      });
       return;
     }
-    if (pending.attempts >= 5) {
+    if (nowMs > pending.expiresAt) {
+      res.status(400).json({
+        error: 'Verification code has expired. Please tap Resend Code to get a new one.',
+        expired: true,
+      });
+      return;
+    }
+    if (pending.attempts >= OTP_MAX_VERIFY_ATTEMPTS) {
       store.db.pendingSignups = pendingList.filter((p) => p.email.toLowerCase() !== email);
       store.save();
       res.status(429).json({ error: 'Too many invalid attempts. Please register again.' });
@@ -820,14 +887,27 @@ export function createApiApp(): express.Express {
     }
 
     const expectedHash = Buffer.from(pending.codeHash, 'hex');
-    const providedHash = Buffer.from(hashVerificationCode(email, code), 'hex');
+    const providedHash = Buffer.from(hashVerificationCode(email, pending.sessionId, code), 'hex');
     if (
       expectedHash.length !== providedHash.length ||
       !crypto.timingSafeEqual(expectedHash, providedHash)
     ) {
       pending.attempts += 1;
+      const remaining = OTP_MAX_VERIFY_ATTEMPTS - pending.attempts;
+      if (remaining <= 0) {
+        store.db.pendingSignups = pendingList.filter((p) => p.email.toLowerCase() !== email);
+        store.save();
+        res.status(429).json({
+          error: 'Too many invalid verification attempts. Please register again.',
+          locked: true,
+        });
+        return;
+      }
       store.save();
-      res.status(400).json({ error: 'Invalid verification code. Check your email and try again.' });
+      res.status(400).json({
+        error: `Incorrect verification code. Please check your email and try again (${remaining} attempt${remaining === 1 ? '' : 's'} left).`,
+        remainingAttempts: remaining,
+      });
       return;
     }
 
@@ -845,6 +925,7 @@ export function createApiApp(): express.Express {
       passwordHash: pending.passwordHash,
       referralCodeInput: pending.referralCodeInput,
       authProvider: 'email',
+      emailVerifiedAt: new Date().toISOString(),
     });
 
     const token = signToken(newUser.id);
@@ -853,6 +934,7 @@ export function createApiApp(): express.Express {
 
   app.post('/api/auth/signup/resend', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
+    const sessionId = String(req.body?.sessionId || '').trim();
     if (!email) {
       res.status(400).json({ error: 'Email address is required' });
       return;
@@ -863,17 +945,31 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'No pending registration found. Please fill out the signup form again.' });
       return;
     }
+    if (!sessionId || !pending.sessionId || !safeEqualStrings(pending.sessionId, sessionId)) {
+      res.status(403).json({ error: 'Verification session mismatch. Please restart registration.' });
+      return;
+    }
     const nowMs = Date.now();
-    if (nowMs - pending.lastSentAt < 30_000) {
-      const waitSec = Math.ceil((30_000 - (nowMs - pending.lastSentAt)) / 1000);
-      res.status(429).json({ error: `Please wait ${waitSec}s before requesting another code.` });
+    if ((pending.resendCount || 0) >= OTP_MAX_RESENDS) {
+      res.status(429).json({
+        error: 'Resend limit reached for this session. Please restart registration.',
+      });
+      return;
+    }
+    if (pending.lastSentAt > 0 && nowMs - pending.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (nowMs - pending.lastSentAt)) / 1000);
+      res.status(429).json({
+        error: `Please wait ${waitSec}s before requesting another code.`,
+        cooldownSeconds: waitSec,
+      });
       return;
     }
 
     const code = generateSixDigitCode();
-    const expiresInMinutes = 15;
-    pending.codeHash = hashVerificationCode(email, code);
-    pending.expiresAt = nowMs + expiresInMinutes * 60 * 1000;
+    const expiresAt = nowMs + OTP_EXPIRES_MS;
+    // Invalidate previous code hash immediately
+    pending.codeHash = hashVerificationCode(email, pending.sessionId, code);
+    pending.expiresAt = expiresAt;
     pending.attempts = 0;
     pending.lastSentAt = nowMs;
     store.save();
@@ -882,14 +978,34 @@ export function createApiApp(): express.Express {
       to: email,
       name: pending.name,
       code,
-      expiresInMinutes,
+      expiresInMinutes: OTP_EXPIRES_IN_MINUTES,
       settings: store.db.settings,
     });
 
+    if (!mailRes.delivered) {
+      // Allow retry shortly after failed delivery without exposing a fake code
+      pending.lastSentAt = nowMs - (OTP_RESEND_COOLDOWN_MS - 10_000);
+      store.save();
+      res.status(502).json({
+        ok: false,
+        mailSent: false,
+        cooldownSeconds: 10,
+        error:
+          mailRes.error ||
+          'Email delivery failed. Please verify your email address and try again.',
+      });
+      return;
+    }
+
+    pending.resendCount = (pending.resendCount || 0) + 1;
+    store.save();
+
     res.json({
       ok: true,
-      mailSent: mailRes.delivered,
-      error: mailRes.delivered ? undefined : mailRes.error || 'Mail provider rejected or not configured',
+      mailSent: true,
+      expiresAt,
+      cooldownSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+      message: 'We’ve sent a 6-digit verification code to your email address.',
     });
   });
 
@@ -1900,6 +2016,7 @@ export function createApiApp(): express.Express {
         amount: t.amount,
         status: t.status,
         createdAt: t.createdAt,
+        senderName: t.aiAudit?.extractedSenderName,
       }));
 
     const { aiAudit, receiptHash, allChecksPassed } = await verifyMoniepointReceiptWithAi({
@@ -1914,7 +2031,8 @@ export function createApiApp(): express.Express {
     const autoVerified =
       db.settings.autoApproveDeposits &&
       aiAudit.verdict === 'match' &&
-      aiAudit.confidence >= 88 &&
+      aiAudit.confidence >= 90 &&
+      (aiAudit.qualityScore ?? 0) === 100 &&
       allChecksPassed;
     const autoRejected =
       db.settings.autoApproveDeposits &&
@@ -3576,6 +3694,76 @@ export function createApiApp(): express.Express {
     res.json({ transaction: tx });
   });
 
+  app.post('/api/admin/transactions/:id/reverify', requireAuth, requireAdminScope('orders', 'live', 'overview', 'power_suite'), async (req: AuthedRequest, res) => {
+    const tx = store.db.transactions.find((t) => t.id === req.params.id && t.type === 'deposit');
+    if (!tx) {
+      res.status(404).json({ error: 'Deposit not found' });
+      return;
+    }
+    if (!tx.receiptImage || !tx.receiptImage.startsWith('data:image/')) {
+      res.status(400).json({ error: 'Deposit has no verifiable receipt image attached' });
+      return;
+    }
+
+    const db = store.db;
+    const existingDeposits = db.transactions
+      .filter((t) => t.type === 'deposit' && t.id !== tx.id)
+      .map((t) => ({
+        id: t.id,
+        receiptHash: t.receiptHash,
+        reference: t.aiAudit?.extractedReference,
+        amount: t.amount,
+        status: t.status,
+        createdAt: t.createdAt,
+        senderName: t.aiAudit?.extractedSenderName,
+      }));
+
+    const { aiAudit, receiptHash, allChecksPassed } = await verifyMoniepointReceiptWithAi({
+      receiptDataUrl: tx.receiptImage,
+      claimedAmount: tx.amount,
+      expectedBank: db.settings.bankName,
+      expectedAccountNumber: db.settings.bankAccountNumber,
+      expectedAccountName: db.settings.bankAccountName,
+      existingDeposits,
+    });
+
+    tx.aiAudit = aiAudit;
+    if (receiptHash) tx.receiptHash = receiptHash;
+
+    let autoVerified = false;
+    let autoRejected = false;
+    if (tx.status === 'pending' && db.settings.autoApproveDeposits) {
+      if (
+        aiAudit.verdict === 'match' &&
+        aiAudit.confidence >= 90 &&
+        (aiAudit.qualityScore ?? 0) === 100 &&
+        allChecksPassed
+      ) {
+        const targetUser = db.users.find((u) => u.id === tx.userId);
+        if (targetUser) {
+          tx.status = 'verified';
+          targetUser.balance += tx.amount;
+          creditReferrerOnFirstVerifiedDeposit(targetUser, new Date().toISOString());
+          store.syncAccountingStatus(tx.id, 'verified');
+          autoVerified = true;
+        }
+      } else if (aiAudit.verdict === 'mismatch' && aiAudit.confidence >= 85) {
+        tx.status = 'rejected';
+        store.syncAccountingStatus(tx.id, 'rejected');
+        autoRejected = true;
+      }
+    }
+
+    store.logAudit(
+      req.currentUser!.email,
+      'REVERIFY_RECEIPT',
+      tx.userEmail,
+      `Verdict: ${aiAudit.verdict}, Quality: ${aiAudit.qualityScore ?? 0}%`,
+    );
+    store.save();
+    res.json({ transaction: tx, autoVerified, autoRejected });
+  });
+
   app.post('/api/admin/transactions/bulk-approve-matched', requireAuth, requireAdminScope('orders', 'live', 'overview', 'power_suite'), (req: AuthedRequest, res) => {
     const matched = store.db.transactions.filter(
       (t) =>
@@ -3583,7 +3771,11 @@ export function createApiApp(): express.Express {
         t.type === 'deposit' &&
         t.status === 'pending' &&
         t.aiAudit?.verdict === 'match' &&
-        t.aiAudit?.checks?.uniqueReference !== false,
+        (t.aiAudit?.qualityScore ?? 0) === 100 &&
+        t.aiAudit?.checks?.uniqueReference !== false &&
+        t.aiAudit?.checks?.noTampering !== false &&
+        t.aiAudit?.checks?.layoutAuthentic !== false &&
+        t.aiAudit?.checks?.metadataClean !== false,
     );
     let totalCredited = 0;
     const now = new Date().toISOString();
@@ -5794,6 +5986,98 @@ export function createApiApp(): express.Express {
         : 'Internal server error. Please try again.';
     res.status(status).json({ error: safeMessage });
   });
+
+  // 24/7 Automatic Background Receipt Re-Verification Loop (never leaves pending receipts stuck offline)
+  if (process.env.VERCEL !== '1') {
+    let reverifyInFlight = false;
+    const sweepTimer = setInterval(async () => {
+      if (reverifyInFlight) return;
+      const pendingUnavailable = store.db.transactions
+        .filter(
+          (t) =>
+            t.type === 'deposit' &&
+            t.status === 'pending' &&
+            t.aiAudit?.verdict === 'unavailable' &&
+            Boolean(t.receiptImage && t.receiptImage.startsWith('data:image/')),
+        )
+        .slice(0, 3);
+      if (pendingUnavailable.length === 0) return;
+
+      reverifyInFlight = true;
+      try {
+        const db = store.db;
+        let updated = false;
+        for (const tx of pendingUnavailable) {
+          const existingDeposits = db.transactions
+            .filter((d) => d.type === 'deposit' && d.id !== tx.id)
+            .map((d) => ({
+              id: d.id,
+              receiptHash: d.receiptHash,
+              reference: d.aiAudit?.extractedReference,
+              amount: d.amount,
+              status: d.status,
+              createdAt: d.createdAt,
+              senderName: d.aiAudit?.extractedSenderName,
+            }));
+
+          const { aiAudit, receiptHash, allChecksPassed } = await verifyMoniepointReceiptWithAi({
+            receiptDataUrl: tx.receiptImage!,
+            claimedAmount: tx.amount,
+            expectedBank: db.settings.bankName,
+            expectedAccountNumber: db.settings.bankAccountNumber,
+            expectedAccountName: db.settings.bankAccountName,
+            existingDeposits,
+          });
+
+          if (aiAudit.verdict === 'unavailable') continue;
+
+          tx.aiAudit = aiAudit;
+          if (receiptHash) tx.receiptHash = receiptHash;
+          updated = true;
+
+          if (tx.status === 'pending' && db.settings.autoApproveDeposits) {
+            if (
+              aiAudit.verdict === 'match' &&
+              aiAudit.confidence >= 90 &&
+              (aiAudit.qualityScore ?? 0) === 100 &&
+              allChecksPassed
+            ) {
+              const targetUser = db.users.find((u) => u.id === tx.userId);
+              if (targetUser) {
+                tx.status = 'verified';
+                targetUser.balance += tx.amount;
+                creditReferrerOnFirstVerifiedDeposit(targetUser, new Date().toISOString());
+                store.syncAccountingStatus(tx.id, 'verified');
+                store.addAdminAlert(
+                  'Deposit Auto-Verified (24/7 Queue)',
+                  `${tx.userEmail} · ${db.settings.currencySymbol}${tx.amount.toLocaleString()} (Quality ${aiAudit.qualityScore ?? 100}%)`,
+                  'deposit',
+                );
+              }
+            } else if (aiAudit.verdict === 'mismatch' && aiAudit.confidence >= 85) {
+              tx.status = 'rejected';
+              store.syncAccountingStatus(tx.id, 'rejected');
+              store.addAdminAlert(
+                'Deposit Auto-Rejected (24/7 Queue)',
+                `${tx.userEmail} · ${db.settings.currencySymbol}${tx.amount.toLocaleString()} flagged (${aiAudit.confidence}%)`,
+                'deposit',
+              );
+            }
+          }
+        }
+        if (updated) {
+          store.save();
+        }
+      } catch (err) {
+        console.error('24/7 receipt re-verification sweep error:', err);
+      } finally {
+        reverifyInFlight = false;
+      }
+    }, 30000);
+    if (typeof sweepTimer.unref === 'function') {
+      sweepTimer.unref();
+    }
+  }
 
   return app;
 }

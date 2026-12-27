@@ -3,7 +3,7 @@ import type { PlatformSettings } from '../src/types.ts';
 
 export interface EmailSendResult {
   delivered: boolean;
-  mode: 'resend' | 'smtp' | 'preview';
+  mode: 'resend' | 'smtp' | 'unconfigured';
   error?: string;
 }
 
@@ -97,8 +97,13 @@ export async function sendTransactionalEmail(params: {
     }
   }
 
-  // 3. No mail credentials configured yet — caller can gracefully show sandbox preview code
-  return { delivered: false, mode: 'preview' };
+  // 3. No mail credentials configured — fail honestly rather than simulating delivery
+  return {
+    delivered: false,
+    mode: 'unconfigured',
+    error:
+      'Email delivery provider is not configured on the server. Please configure RESEND_API_KEY or SMTP credentials (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM).',
+  };
 }
 
 export async function sendVerificationCodeEmail(params: {

@@ -20,6 +20,9 @@ export interface SignupResult {
   user?: PublicUser;
   requiresVerification?: boolean;
   email?: string;
+  sessionId?: string;
+  expiresAt?: number;
+  cooldownSeconds?: number;
   mailSent?: boolean;
   message?: string;
 }
@@ -49,10 +52,18 @@ interface AppContextValue {
     password: string,
     referralCode?: string,
   ) => Promise<SignupResult>;
-  verifySignupCode: (email: string, code: string) => Promise<PublicUser>;
+  verifySignupCode: (email: string, code: string, sessionId: string) => Promise<PublicUser>;
   resendSignupCode: (
     email: string,
-  ) => Promise<{ ok: boolean; mailSent?: boolean; message?: string }>;
+    sessionId: string,
+  ) => Promise<{
+    ok: boolean;
+    mailSent?: boolean;
+    expiresAt?: number;
+    cooldownSeconds?: number;
+    message?: string;
+    error?: string;
+  }>;
   googleAuth: (credential: string, referralCode?: string) => Promise<PublicUser>;
   logout: () => void;
   refreshUser: () => Promise<void>;
@@ -392,6 +403,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         user?: PublicUser;
         requiresVerification?: boolean;
         email?: string;
+        sessionId?: string;
+        expiresAt?: number;
+        cooldownSeconds?: number;
         mailSent?: boolean;
         message?: string;
       }>('/api/auth/signup', {
@@ -407,6 +421,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return {
         requiresVerification: Boolean(res.requiresVerification),
         email: res.email || email,
+        sessionId: res.sessionId,
+        expiresAt: res.expiresAt,
+        cooldownSeconds: res.cooldownSeconds,
         mailSent: res.mailSent,
         message: res.message,
       };
@@ -414,25 +431,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const verifySignupCode = useCallback(async (email: string, code: string) => {
-    const res = await apiFetch<{ token: string; user: PublicUser }>('/api/auth/signup/verify', {
-      method: 'POST',
-      body: JSON.stringify({ email, code }),
-    });
-    clearWelcomeModalSeen();
-    setStoredToken(res.token);
-    setUser(res.user);
-    return res.user;
-  }, []);
-
-  const resendSignupCode = useCallback(async (email: string) => {
-    return apiFetch<{ ok: boolean; mailSent?: boolean; message?: string }>(
-      '/api/auth/signup/resend',
-      {
+  const verifySignupCode = useCallback(
+    async (email: string, code: string, sessionId: string) => {
+      const res = await apiFetch<{ token: string; user: PublicUser }>('/api/auth/signup/verify', {
         method: 'POST',
-        body: JSON.stringify({ email }),
-      },
-    );
+        body: JSON.stringify({ email, code, sessionId }),
+      });
+      clearWelcomeModalSeen();
+      setStoredToken(res.token);
+      setUser(res.user);
+      return res.user;
+    },
+    [],
+  );
+
+  const resendSignupCode = useCallback(async (email: string, sessionId: string) => {
+    return apiFetch<{
+      ok: boolean;
+      mailSent?: boolean;
+      expiresAt?: number;
+      cooldownSeconds?: number;
+      message?: string;
+      error?: string;
+    }>('/api/auth/signup/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email, sessionId }),
+    });
   }, []);
 
   const googleAuth = useCallback(async (credential: string, referralCode?: string) => {

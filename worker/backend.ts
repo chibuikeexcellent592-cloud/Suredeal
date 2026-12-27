@@ -96,10 +96,29 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'settings',
 ];
 
+const OTP_EXPIRES_IN_MINUTES = 5;
+const OTP_EXPIRES_MS = OTP_EXPIRES_IN_MINUTES * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_VERIFY_ATTEMPTS = 5;
+const OTP_MAX_RESENDS = 5;
+
 function generateSixDigitCodeWeb(): string {
-  const num = new Uint32Array(1);
-  crypto.getRandomValues(num);
-  return String(100000 + (num[0] % 900000));
+  const buf = new Uint32Array(1);
+  const limit = 4294800000; // Largest multiple of 900000 below 2^32 (rejection sampling removes bias)
+  while (true) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < limit) {
+      return String(100000 + (buf[0] % 900000));
+    }
+  }
+}
+
+function safeEqualStringsWeb(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqualBytes(ba, bb);
 }
 
 function escapeHtmlWeb(text: string): string {
@@ -775,8 +794,12 @@ export class SureDealStoreDO {
     return null;
   }
 
-  private async hashVerificationCodeWeb(email: string, code: string): Promise<string> {
-    return sha256Hex(`${this.sessionSecret!}:${email.toLowerCase()}:${code}`);
+  private async hashVerificationCodeWeb(
+    email: string,
+    sessionId: string,
+    code: string,
+  ): Promise<string> {
+    return sha256Hex(`${this.sessionSecret!}:${email.toLowerCase()}:${sessionId}:${code}`);
   }
 
   private createRegisteredUserRecord(params: {
@@ -785,6 +808,7 @@ export class SureDealStoreDO {
     passwordHash: string;
     referralCodeInput?: string;
     authProvider: 'email' | 'google';
+    emailVerifiedAt?: string;
     avatarUrl?: string;
   }): StoredUser {
     const db = this.db;
@@ -806,6 +830,7 @@ export class SureDealStoreDO {
       role: 'user',
       authProvider: params.authProvider,
       emailVerified: true,
+      emailVerifiedAt: params.emailVerifiedAt || now,
       avatarUrl: params.avatarUrl || undefined,
       balance: welcomeBonus,
       status: 'active',
@@ -1117,6 +1142,13 @@ export class SureDealStoreDO {
         if (db.settings.maintenanceMode && user.role !== 'admin') {
           return errJson('Maintenance mode is active. Only our team can sign in right now.', 503);
         }
+        if (
+          db.settings.requireEmailVerification !== false &&
+          user.role !== 'admin' &&
+          user.emailVerified === false
+        ) {
+          return errJson('Please verify your email address before signing in.', 403);
+        }
         user.lastLoginAt = new Date().toISOString();
         this.persistKeys('users');
         const token = await signTokenWeb(
@@ -1172,19 +1204,45 @@ export class SureDealStoreDO {
 
         if (db.settings.requireEmailVerification !== false) {
           const nowMs = Date.now();
+          const existingPending = (db.pendingSignups || []).find(
+            (p) => p.email.toLowerCase() === email && p.expiresAt > nowMs,
+          );
+          if (
+            existingPending &&
+            existingPending.lastSentAt > 0 &&
+            nowMs - existingPending.lastSentAt < OTP_RESEND_COOLDOWN_MS
+          ) {
+            const waitSec = Math.ceil(
+              (OTP_RESEND_COOLDOWN_MS - (nowMs - existingPending.lastSentAt)) / 1000,
+            );
+            return jsonResponse(
+              {
+                error: `A verification code was recently sent. Please wait ${waitSec}s before requesting a new one.`,
+                cooldownSeconds: waitSec,
+              },
+              429,
+              request,
+              this.env,
+            );
+          }
+
+          const sessionId = randomHex(24);
+          const code = generateSixDigitCodeWeb();
+          const expiresAt = nowMs + OTP_EXPIRES_MS;
+
           db.pendingSignups = (db.pendingSignups || []).filter(
             (p) => p.expiresAt > nowMs && p.email.toLowerCase() !== email,
           );
-          const code = generateSixDigitCodeWeb();
-          const expiresInMinutes = 15;
           db.pendingSignups.unshift({
             email,
             name,
             passwordHash,
             referralCodeInput: referralCodeInput || undefined,
-            codeHash: await this.hashVerificationCodeWeb(email, code),
-            expiresAt: nowMs + expiresInMinutes * 60 * 1000,
+            sessionId,
+            codeHash: await this.hashVerificationCodeWeb(email, sessionId, code),
+            expiresAt,
             attempts: 0,
+            resendCount: 0,
             lastSentAt: nowMs,
           });
           this.persistKeys('pendingSignups');
@@ -1193,19 +1251,37 @@ export class SureDealStoreDO {
             to: email,
             name,
             code,
-            expiresInMinutes,
+            expiresInMinutes: OTP_EXPIRES_IN_MINUTES,
             settings: db.settings,
             envResendApiKey: this.env.RESEND_API_KEY,
           });
 
+          if (!mailRes.delivered) {
+            db.pendingSignups = (db.pendingSignups || []).filter(
+              (p) => p.sessionId !== sessionId,
+            );
+            this.persistKeys('pendingSignups');
+            return jsonResponse(
+              {
+                mailSent: false,
+                error:
+                  mailRes.error ||
+                  'Email delivery failed. Please check your email address and try again.',
+              },
+              502,
+              request,
+              this.env,
+            );
+          }
+
           return okJson({
             requiresVerification: true,
             email,
-            mailSent: mailRes.delivered,
-            message: mailRes.delivered
-              ? `We sent a 6-digit verification code to ${email}. Enter it below to activate your account.`
-              : mailRes.error ||
-                'Email delivery could not be completed. Configure Resend API Key in Admin Settings, or ask Admin for support.',
+            sessionId,
+            expiresAt,
+            cooldownSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+            mailSent: true,
+            message: 'We’ve sent a 6-digit verification code to your email address.',
           });
         }
 
@@ -1228,6 +1304,7 @@ export class SureDealStoreDO {
         const db = this.db;
         const body = await readJsonBody(request);
         const email = String(body.email || '').trim().toLowerCase();
+        const sessionId = String(body.sessionId || '').trim();
         const code = String(body.code || '').trim().replace(/\s+/g, '');
         if (!email || !/^\d{6}$/.test(code)) {
           return errJson('Enter the 6-digit verification code sent to your email.', 400);
@@ -1238,24 +1315,55 @@ export class SureDealStoreDO {
         if (!pending) {
           return errJson('No pending verification found for this email. Please sign up again.', 400);
         }
-        if (nowMs > pending.expiresAt) {
-          db.pendingSignups = pendingList.filter((p) => p.email.toLowerCase() !== email);
-          this.persistKeys('pendingSignups');
-          return errJson('Verification code has expired. Please request a new code.', 400);
+        if (!sessionId || !pending.sessionId || !safeEqualStringsWeb(pending.sessionId, sessionId)) {
+          return errJson('Verification session mismatch. Please restart registration.', 403);
         }
-        if (pending.attempts >= 5) {
+        if (nowMs > pending.expiresAt) {
+          return jsonResponse(
+            {
+              error: 'Verification code has expired. Please tap Resend Code to get a new one.',
+              expired: true,
+            },
+            400,
+            request,
+            this.env,
+          );
+        }
+        if (pending.attempts >= OTP_MAX_VERIFY_ATTEMPTS) {
           db.pendingSignups = pendingList.filter((p) => p.email.toLowerCase() !== email);
           this.persistKeys('pendingSignups');
           return errJson('Too many invalid attempts. Please register again.', 429);
         }
 
         const expectedBytes = hexToBytes(pending.codeHash);
-        const providedHex = await this.hashVerificationCodeWeb(email, code);
+        const providedHex = await this.hashVerificationCodeWeb(email, pending.sessionId, code);
         const providedBytes = hexToBytes(providedHex);
         if (!expectedBytes || !providedBytes || !timingSafeEqualBytes(expectedBytes, providedBytes)) {
           pending.attempts += 1;
+          const remaining = OTP_MAX_VERIFY_ATTEMPTS - pending.attempts;
+          if (remaining <= 0) {
+            db.pendingSignups = pendingList.filter((p) => p.email.toLowerCase() !== email);
+            this.persistKeys('pendingSignups');
+            return jsonResponse(
+              {
+                error: 'Too many invalid verification attempts. Please register again.',
+                locked: true,
+              },
+              429,
+              request,
+              this.env,
+            );
+          }
           this.persistKeys('pendingSignups');
-          return errJson('Invalid verification code. Check your email and try again.', 400);
+          return jsonResponse(
+            {
+              error: `Incorrect verification code. Please check your email and try again (${remaining} attempt${remaining === 1 ? '' : 's'} left).`,
+              remainingAttempts: remaining,
+            },
+            400,
+            request,
+            this.env,
+          );
         }
 
         if (db.users.some((u) => u.email.toLowerCase() === email)) {
@@ -1271,6 +1379,7 @@ export class SureDealStoreDO {
           passwordHash: pending.passwordHash,
           referralCodeInput: pending.referralCodeInput,
           authProvider: 'email',
+          emailVerifiedAt: new Date().toISOString(),
         });
         const token = await signTokenWeb(
           newUser.id,
@@ -1284,6 +1393,7 @@ export class SureDealStoreDO {
         const db = this.db;
         const body = await readJsonBody(request);
         const email = String(body.email || '').trim().toLowerCase();
+        const sessionId = String(body.sessionId || '').trim();
         if (!email) {
           return errJson('Email address is required', 400);
         }
@@ -1292,16 +1402,30 @@ export class SureDealStoreDO {
         if (!pending) {
           return errJson('No pending registration found. Please fill out the signup form again.', 404);
         }
+        if (!sessionId || !pending.sessionId || !safeEqualStringsWeb(pending.sessionId, sessionId)) {
+          return errJson('Verification session mismatch. Please restart registration.', 403);
+        }
         const nowMs = Date.now();
-        if (nowMs - pending.lastSentAt < 30_000) {
-          const waitSec = Math.ceil((30_000 - (nowMs - pending.lastSentAt)) / 1000);
-          return errJson(`Please wait ${waitSec}s before requesting another code.`, 429);
+        if ((pending.resendCount || 0) >= OTP_MAX_RESENDS) {
+          return errJson('Resend limit reached for this session. Please restart registration.', 429);
+        }
+        if (pending.lastSentAt > 0 && nowMs - pending.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+          const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (nowMs - pending.lastSentAt)) / 1000);
+          return jsonResponse(
+            {
+              error: `Please wait ${waitSec}s before requesting another code.`,
+              cooldownSeconds: waitSec,
+            },
+            429,
+            request,
+            this.env,
+          );
         }
 
         const code = generateSixDigitCodeWeb();
-        const expiresInMinutes = 15;
-        pending.codeHash = await this.hashVerificationCodeWeb(email, code);
-        pending.expiresAt = nowMs + expiresInMinutes * 60 * 1000;
+        const expiresAt = nowMs + OTP_EXPIRES_MS;
+        pending.codeHash = await this.hashVerificationCodeWeb(email, pending.sessionId, code);
+        pending.expiresAt = expiresAt;
         pending.attempts = 0;
         pending.lastSentAt = nowMs;
         this.persistKeys('pendingSignups');
@@ -1310,15 +1434,38 @@ export class SureDealStoreDO {
           to: email,
           name: pending.name,
           code,
-          expiresInMinutes,
+          expiresInMinutes: OTP_EXPIRES_IN_MINUTES,
           settings: db.settings,
           envResendApiKey: this.env.RESEND_API_KEY,
         });
 
+        if (!mailRes.delivered) {
+          pending.lastSentAt = nowMs - (OTP_RESEND_COOLDOWN_MS - 10_000);
+          this.persistKeys('pendingSignups');
+          return jsonResponse(
+            {
+              ok: false,
+              mailSent: false,
+              cooldownSeconds: 10,
+              error:
+                mailRes.error ||
+                'Email delivery failed. Please verify your email address and try again.',
+            },
+            502,
+            request,
+            this.env,
+          );
+        }
+
+        pending.resendCount = (pending.resendCount || 0) + 1;
+        this.persistKeys('pendingSignups');
+
         return okJson({
           ok: true,
-          mailSent: mailRes.delivered,
-          error: mailRes.delivered ? undefined : mailRes.error || 'Mail provider rejected or not configured',
+          mailSent: true,
+          expiresAt,
+          cooldownSeconds: Math.round(OTP_RESEND_COOLDOWN_MS / 1000),
+          message: 'We’ve sent a 6-digit verification code to your email address.',
         });
       }
 
@@ -2240,6 +2387,7 @@ export class SureDealStoreDO {
             amount: t.amount,
             status: t.status,
             createdAt: t.createdAt,
+            senderName: t.aiAudit?.extractedSenderName,
           }));
 
         const { aiAudit, receiptHash, allChecksPassed } = await verifyMoniepointReceiptWithAiWeb({
@@ -2255,7 +2403,8 @@ export class SureDealStoreDO {
         const autoVerified =
           db.settings.autoApproveDeposits &&
           aiAudit.verdict === 'match' &&
-          aiAudit.confidence >= 88 &&
+          aiAudit.confidence >= 90 &&
+          (aiAudit.qualityScore ?? 0) === 100 &&
           allChecksPassed;
         const autoRejected =
           db.settings.autoApproveDeposits &&
@@ -4052,6 +4201,96 @@ export class SureDealStoreDO {
           return okJson({ transaction: tx });
         }
 
+        const txReverifyMatch = pathname.match(/^\/api\/admin\/transactions\/([^/]+)\/reverify$/);
+        if (txReverifyMatch && method === 'POST') {
+          const scopeErr = this.requireAdminScope(
+            currentUser,
+            request,
+            'orders',
+            'live',
+            'overview',
+            'power_suite',
+          );
+          if (scopeErr) return scopeErr;
+          const id = decodeURIComponent(txReverifyMatch[1]);
+          const tx = db.transactions.find((t) => t.id === id && t.type === 'deposit');
+          if (!tx) return errJson('Deposit not found', 404);
+          let receiptDataUrl = tx.receiptImage || '';
+          if (receiptDataUrl.startsWith('/uploads/')) {
+            const name = decodeURIComponent(receiptDataUrl.slice('/uploads/'.length));
+            const stored = this.readUploadBytes(name);
+            if (stored) {
+              let binary = '';
+              const chunk = 0x8000;
+              for (let i = 0; i < stored.bytes.length; i += chunk) {
+                binary += String.fromCharCode(...stored.bytes.subarray(i, i + chunk));
+              }
+              receiptDataUrl = `data:${stored.mime};base64,${btoa(binary)}`;
+            }
+          }
+          if (!receiptDataUrl.startsWith('data:image/')) {
+            return errJson('Deposit has no verifiable receipt image attached', 400);
+          }
+
+          const existingDeposits = db.transactions
+            .filter((t) => t.type === 'deposit' && t.id !== tx.id)
+            .map((t) => ({
+              id: t.id,
+              receiptHash: t.receiptHash,
+              reference: t.aiAudit?.extractedReference,
+              amount: t.amount,
+              status: t.status,
+              createdAt: t.createdAt,
+              senderName: t.aiAudit?.extractedSenderName,
+            }));
+
+          const { aiAudit, receiptHash, allChecksPassed } = await verifyMoniepointReceiptWithAiWeb({
+            receiptDataUrl,
+            claimedAmount: tx.amount,
+            expectedBank: db.settings.bankName,
+            expectedAccountNumber: db.settings.bankAccountNumber,
+            expectedAccountName: db.settings.bankAccountName,
+            existingDeposits,
+            geminiApiKey: this.env.GEMINI_API_KEY,
+          });
+
+          tx.aiAudit = aiAudit;
+          if (receiptHash) tx.receiptHash = receiptHash;
+
+          let autoVerified = false;
+          let autoRejected = false;
+          if (tx.status === 'pending' && db.settings.autoApproveDeposits) {
+            if (
+              aiAudit.verdict === 'match' &&
+              aiAudit.confidence >= 90 &&
+              (aiAudit.qualityScore ?? 0) === 100 &&
+              allChecksPassed
+            ) {
+              const targetUser = db.users.find((u) => u.id === tx.userId);
+              if (targetUser) {
+                tx.status = 'verified';
+                targetUser.balance += tx.amount;
+                this.creditReferrerOnFirstVerifiedDeposit(targetUser, new Date().toISOString());
+                this.syncAccountingStatus(tx.id, 'verified');
+                autoVerified = true;
+              }
+            } else if (aiAudit.verdict === 'mismatch' && aiAudit.confidence >= 85) {
+              tx.status = 'rejected';
+              this.syncAccountingStatus(tx.id, 'rejected');
+              autoRejected = true;
+            }
+          }
+
+          this.logAudit(
+            currentUser.email,
+            'REVERIFY_RECEIPT',
+            tx.userEmail,
+            `Verdict: ${aiAudit.verdict}, Quality: ${aiAudit.qualityScore ?? 0}%`,
+          );
+          this.persistKeys('transactions', 'accountingRecords', 'users', 'notifications', 'auditLogs');
+          return okJson({ transaction: tx, autoVerified, autoRejected });
+        }
+
         if (method === 'POST' && pathname === '/api/admin/transactions/bulk-approve-matched') {
           const scopeErr = this.requireAdminScope(currentUser, request, 'orders', 'live', 'overview', 'power_suite');
           if (scopeErr) return scopeErr;
@@ -4061,7 +4300,11 @@ export class SureDealStoreDO {
               t.type === 'deposit' &&
               t.status === 'pending' &&
               t.aiAudit?.verdict === 'match' &&
-              t.aiAudit?.checks?.uniqueReference !== false,
+              (t.aiAudit?.qualityScore ?? 0) === 100 &&
+              t.aiAudit?.checks?.uniqueReference !== false &&
+              t.aiAudit?.checks?.noTampering !== false &&
+              t.aiAudit?.checks?.layoutAuthentic !== false &&
+              t.aiAudit?.checks?.metadataClean !== false,
           );
           let totalCredited = 0;
           const now = new Date().toISOString();

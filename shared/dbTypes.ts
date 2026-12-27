@@ -33,9 +33,11 @@ export interface PendingSignupVerification {
   name: string;
   passwordHash: string;
   referralCodeInput?: string;
+  sessionId?: string;
   codeHash: string;
   expiresAt: number;
   attempts: number;
+  resendCount?: number;
   lastSentAt: number;
 }
 

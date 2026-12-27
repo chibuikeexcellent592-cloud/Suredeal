@@ -2,7 +2,7 @@ import type { PlatformSettings } from '../src/types.ts';
 
 export interface EmailSendResult {
   delivered: boolean;
-  mode: 'resend' | 'preview';
+  mode: 'resend' | 'unconfigured';
   error?: string;
 }
 
@@ -24,7 +24,12 @@ export async function sendTransactionalEmailWeb(params: {
   ).trim();
 
   if (!resendKey) {
-    return { delivered: false, mode: 'preview' };
+    return {
+      delivered: false,
+      mode: 'unconfigured',
+      error:
+        'Email delivery provider is not configured on the server. Please configure RESEND_API_KEY to send verification emails.',
+    };
   }
 
   try {

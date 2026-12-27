@@ -7282,7 +7282,20 @@ export function AdminCommsAndSettingsPanel({
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">{ctrl.title}</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">{ctrl.title}</p>
+                    {ctrl.key === 'requireEmailVerification' && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
+                          checked
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {checked ? 'ON' : 'OFF'}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">{ctrl.desc}</p>
                   {ctrl.key === 'maintenanceMode' && onPreviewMaintenance && (
                     <button

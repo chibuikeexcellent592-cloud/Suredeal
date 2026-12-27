@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import type { ReceiptAiAudit, ReceiptAuditChecks } from '../src/types.ts';
+import {
+  computeReceiptQualityScore,
+  extractJsonFromModelText,
+  inspectReceiptImageBytes,
+  isValidBankReferenceFormat,
+  strictAccountNumberMatches,
+  strictNameTokensMatch,
+} from '../shared/receiptForensics.ts';
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -13,6 +21,7 @@ function getAiClient(): GoogleGenAI | null {
       headers: {
         'User-Agent': 'aistudio-build',
       },
+      timeout: 30000,
     },
   });
 }
@@ -24,6 +33,7 @@ export interface ExistingDepositSnapshot {
   amount: number;
   status: string;
   createdAt: string;
+  senderName?: string;
 }
 
 export interface ReceiptVerificationResult {
@@ -32,20 +42,198 @@ export interface ReceiptVerificationResult {
   allChecksPassed: boolean;
 }
 
-function normalizeText(value: string | undefined): string {
-  return (value || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').replace(/\s+/g, ' ').trim();
+interface RawAiAudit {
+  verdict?: string;
+  confidence?: number;
+  extractedAmount?: number;
+  extractedBank?: string;
+  extractedAccount?: string;
+  extractedAccountName?: string;
+  extractedSenderName?: string;
+  extractedSenderBank?: string;
+  extractedDateTime?: string;
+  extractedDateTimeIso?: string;
+  extractedReference?: string;
+  extractedStatus?: string;
+  fraudIndicators?: string[];
+  checks?: Partial<ReceiptAuditChecks>;
+  summary?: string;
 }
 
-function nameTokensMatch(extracted: string | undefined, expected: string): boolean {
-  const expTokens = normalizeText(expected)
-    .split(' ')
-    .filter((t) => t.length >= 2);
-  const extTokens = normalizeText(extracted)
-    .split(' ')
-    .filter((t) => t.length >= 2);
-  if (expTokens.length === 0 || extTokens.length === 0) return false;
-  const matched = expTokens.filter((token) => extTokens.includes(token));
-  return matched.length >= Math.min(2, expTokens.length);
+const RECEIPT_AUDIT_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdict: {
+      type: 'string',
+      description: 'Must be one of: match, uncertain, mismatch',
+    },
+    confidence: {
+      type: 'number',
+      description: 'Confidence score between 0 and 100',
+    },
+    extractedAmount: {
+      type: 'number',
+      description: 'Numeric principal transfer amount extracted from receipt if visible',
+    },
+    extractedBank: {
+      type: 'string',
+      description: 'Destination bank name printed on receipt',
+    },
+    extractedAccount: {
+      type: 'string',
+      description: 'Destination account number printed on receipt',
+    },
+    extractedAccountName: {
+      type: 'string',
+      description: 'Destination beneficiary account name printed on receipt',
+    },
+    extractedSenderName: {
+      type: 'string',
+      description: 'Sender full name printed on receipt if visible',
+    },
+    extractedSenderBank: {
+      type: 'string',
+      description: 'Sender bank name if visible',
+    },
+    extractedDateTime: {
+      type: 'string',
+      description: 'Exact date and time string printed on the receipt',
+    },
+    extractedDateTimeIso: {
+      type: 'string',
+      description:
+        'Receipt date & time converted to ISO-8601 string with +01:00 offset (or empty string if missing)',
+    },
+    extractedReference: {
+      type: 'string',
+      description: 'Transaction reference or NIP session ID printed on receipt',
+    },
+    extractedStatus: {
+      type: 'string',
+      description: 'Transfer status label printed on receipt (e.g. Successful, Pending, Failed)',
+    },
+    fraudIndicators: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Specific visual forgery, formed/fake-generator app, font mismatch, alignment, or tampering indicators found (empty array if genuinely authentic).',
+    },
+    checks: {
+      type: 'object',
+      properties: {
+        amountMatch: { type: 'boolean' },
+        bankMatch: { type: 'boolean' },
+        accountNumberMatch: { type: 'boolean' },
+        accountNameMatch: { type: 'boolean' },
+        statusSuccess: { type: 'boolean' },
+        dateTimeRecent: { type: 'boolean' },
+        noTampering: { type: 'boolean' },
+        layoutAuthentic: { type: 'boolean' },
+      },
+      required: [
+        'amountMatch',
+        'bankMatch',
+        'accountNumberMatch',
+        'accountNameMatch',
+        'statusSuccess',
+        'dateTimeRecent',
+        'noTampering',
+        'layoutAuthentic',
+      ],
+    },
+    summary: {
+      type: 'string',
+      description:
+        'Detailed 1-2 sentence forensic verification summary covering authenticity, amount, destination, status, reference, and date/time comparison.',
+    },
+  },
+  required: ['verdict', 'confidence', 'checks', 'fraudIndicators', 'summary'],
+};
+
+const RECEIPT_SYSTEM_INSTRUCTION = `You are a strict forensic Nigerian bank transfer auditor protecting SureDeal Store against fake alerts and formed (fabricated/edited) bank receipts.
+Your top priority is 100% quality verification: approve ONLY genuinely authentic, complete, unedited bank transfer receipts from real Nigerian banks or fintech apps (Moniepoint, OPay, PalmPay, Kuda, GTBank, Access, Zenith, UBA, FirstBank, Fidelity, Stanbic, Wema, Sterling, FCMB, Union, Keystone, Polaris, Providus, VFD, Rubies, FairMoney, Carbon).
+Carefully inspect for "formed" or forged receipts:
+- Fake receipt generator / "fake alert" templates (misaligned typography, wrong brand icons/colors, synthetic watermarks, clipped edges, uneven margins, wrong currency symbol ₦ glyph rendering, flat HTML/Canva-style boxes).
+- Edited numbers or names (font weight/size/kerning mismatch, pixel halos/blur boxes/smudges around amount, account number, recipient name, date, or status, differing JPEG compression artifacts around edited text).
+- Missing mandatory fields (authentic receipts show status, amount, recipient bank/account/name, sender name/bank, date & time, and a realistic transaction reference / NIP session ID).
+- If ANY tampering, fabrication, fake-generator artifact, or missing critical detail is suspected, set noTampering=false and/or layoutAuthentic=false, list every concrete reason in fraudIndicators, and NEVER output verdict="match".
+Always respond strictly with JSON matching the provided schema.`;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+async function runVisionForensicAuditWithFailover(
+  ai: GoogleGenAI,
+  mimeType: string,
+  base64Data: string,
+  prompt: string,
+): Promise<{ parsed: RawAiAudit; modelUsed: string }> {
+  const attempts: Array<{ model: string; thinkingLevel: 'medium' | 'high' | 'low'; delayMs: number }> = [
+    { model: 'gemini-4-hydrogen', thinkingLevel: 'medium', delayMs: 0 },
+    { model: 'gemini-helium', thinkingLevel: 'high', delayMs: 500 },
+    { model: 'gemini-helium', thinkingLevel: 'low', delayMs: 1200 },
+  ];
+
+  let lastErr: unknown;
+  for (const attempt of attempts) {
+    if (attempt.delayMs > 0) {
+      await new Promise((r) => setTimeout(r, attempt.delayMs));
+    }
+    try {
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: attempt.model,
+          system_instruction: RECEIPT_SYSTEM_INSTRUCTION,
+          input: [
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: base64Data,
+            },
+            {
+              type: 'text',
+              text: prompt,
+            },
+          ],
+          generation_config: {
+            thinking_level: attempt.thinkingLevel,
+          },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: RECEIPT_AUDIT_SCHEMA,
+          },
+          store: false,
+        }),
+        28000,
+        `${attempt.model} receipt audit`,
+      );
+
+      const jsonText = extractJsonFromModelText(interaction.output_text);
+      const parsed = JSON.parse(jsonText) as RawAiAudit;
+      if (parsed && typeof parsed === 'object') {
+        return { parsed, modelUsed: `${attempt.model} (${attempt.thinkingLevel})` };
+      }
+      throw new Error(`${attempt.model} returned empty JSON object`);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`Receipt verifier attempt failed on ${attempt.model}:`, err instanceof Error ? err.message : err);
+    }
+  }
+  throw lastErr ?? new Error('All AI receipt verification attempts failed');
 }
 
 export async function verifyMoniepointReceiptWithAi(params: {
@@ -56,15 +244,18 @@ export async function verifyMoniepointReceiptWithAi(params: {
   expectedAccountName: string;
   existingDeposits?: ExistingDepositSnapshot[];
 }): Promise<ReceiptVerificationResult> {
+  const now = new Date();
+  const nowIso = now.toISOString();
   const match = params.receiptDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) {
     return {
       aiAudit: {
-        verdict: 'uncertain',
-        confidence: 0,
-        inspectedAt: new Date().toISOString(),
-        summary:
-          'Receipt file format could not be parsed for image inspection; awaiting manual Team review.',
+        verdict: 'mismatch',
+        confidence: 95,
+        qualityScore: 0,
+        forensicFlags: ['Receipt file is not a valid base64-encoded image.'],
+        inspectedAt: nowIso,
+        summary: 'Invalid receipt image format rejected during 100% quality check.',
       },
       allChecksPassed: false,
     };
@@ -80,24 +271,61 @@ export async function verifyMoniepointReceiptWithAi(params: {
     (d) => d.receiptHash === receiptHash && d.status !== 'rejected',
   );
   if (duplicateImage) {
+    const checks: ReceiptAuditChecks = {
+      amountMatch: false,
+      bankMatch: false,
+      accountNumberMatch: false,
+      accountNameMatch: false,
+      statusSuccess: false,
+      dateTimeRecent: false,
+      noTampering: false,
+      uniqueReference: false,
+      layoutAuthentic: false,
+      metadataClean: false,
+    };
     return {
       receiptHash,
       allChecksPassed: false,
       aiAudit: {
         verdict: 'mismatch',
         confidence: 99,
-        inspectedAt: new Date().toISOString(),
-        checks: {
-          amountMatch: false,
-          bankMatch: false,
-          accountNumberMatch: false,
-          accountNameMatch: false,
-          statusSuccess: false,
-          dateTimeRecent: false,
-          noTampering: false,
-          uniqueReference: false,
-        },
+        qualityScore: 0,
+        forensicFlags: [
+          `Duplicate screenshot matches existing deposit #${duplicateImage.id} (${duplicateImage.status}).`,
+        ],
+        inspectedAt: nowIso,
+        checks,
         summary: `Duplicate receipt image blocked: identical screenshot was already submitted on deposit #${duplicateImage.id} (${duplicateImage.status}).`,
+      },
+    };
+  }
+
+  // 2. Immediate deterministic byte-level forensics (magic bytes, resolution, aspect ratio, editing/generator metadata)
+  const imageForensics = inspectReceiptImageBytes(base64Data, mimeType);
+  if (!imageForensics.validHeader || imageForensics.editingSignatures.length > 0) {
+    const checks: ReceiptAuditChecks = {
+      amountMatch: false,
+      bankMatch: false,
+      accountNumberMatch: false,
+      accountNameMatch: false,
+      statusSuccess: false,
+      dateTimeRecent: false,
+      noTampering: false,
+      uniqueReference: true,
+      layoutAuthentic: false,
+      metadataClean: false,
+    };
+    return {
+      receiptHash,
+      allChecksPassed: false,
+      aiAudit: {
+        verdict: 'mismatch',
+        confidence: 96,
+        qualityScore: computeReceiptQualityScore(checks),
+        forensicFlags: imageForensics.flags,
+        inspectedAt: nowIso,
+        checks,
+        summary: `Receipt rejected by forensic integrity check: ${imageForensics.flags.join(' ')}`,
       },
     };
   }
@@ -110,160 +338,60 @@ export async function verifyMoniepointReceiptWithAi(params: {
       aiAudit: {
         verdict: 'unavailable',
         confidence: 0,
-        inspectedAt: new Date().toISOString(),
+        qualityScore: imageForensics.metadataClean ? 5 : 0,
+        forensicFlags: imageForensics.flags,
+        inspectedAt: nowIso,
         summary:
-          'Automated verification is temporarily offline; routed directly to our Team verification desk.',
+          'Automated verification engine is temporarily retrying; deposit queued for 24/7 automatic re-verification and Team review.',
       },
     };
   }
 
-  const now = new Date();
-  const nowIso = now.toISOString();
   const nowLagosFormatted = new Intl.DateTimeFormat('en-NG', {
     timeZone: 'Africa/Lagos',
     dateStyle: 'full',
     timeStyle: 'medium',
   }).format(now);
 
-  try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType,
-              data: base64Data,
-            },
-          },
-          {
-            text: `You are a strict forensic Nigerian bank transfer auditor for SureDeal Store.
-Inspect EVERY detail visible on this receipt image and compare it rigorously against expected values and current Nigeria time.
+  const prompt = `Perform a strict 100% quality forensic audit of this Nigerian bank transfer receipt image.
 
 CURRENT SERVER REFERENCE TIME:
 - Current Nigeria Time (WAT / Africa/Lagos, UTC+1): ${nowLagosFormatted}
 - Current UTC ISO Timestamp: ${nowIso}
 
-EXPECTED DEPOSIT DETAILS TO VERIFY:
+EXPECTED DEPOSIT DETAILS:
 - Claimed Deposit Amount (NGN): ${params.claimedAmount}
 - Expected Destination Bank: ${params.expectedBank}
 - Expected Destination Account Number: ${params.expectedAccountNumber}
 - Expected Destination Account Name: ${params.expectedAccountName}
 
-FORENSIC CHECKLIST (ALL MUST BE INSPECTED):
-1. AUTHENTICITY & TAMPERING (noTampering): Is this an authentic, unedited Nigerian bank transfer receipt (e.g. Moniepoint, OPay, PalmPay, Kuda, GTBank, Access, Zenith, UBA, FirstBank, Fidelity, Stanbic, Wema)? Check for photoshopped/overlaid text, mismatched font sizes/colors, blurred patches around numbers, cropped header/footer hiding date or status, or non-receipt images.
-2. TRANSFER STATUS (statusSuccess): Does the receipt explicitly show "Successful", "Completed", "Transfer Successful", or equivalent? Pending, Processing, Failed, Reversed, or Scheduled MUST be statusSuccess=false.
-3. EXACT AMOUNT (extractedAmount & amountMatch): Extract the exact transfer amount sent (principal amount, NOT fees unless combined, clarify in summary). It must equal ${params.claimedAmount}.
-4. DESTINATION BANK (extractedBank & bankMatch): Compare the beneficiary/recipient bank printed on the receipt against "${params.expectedBank}".
-5. DESTINATION ACCOUNT NUMBER (extractedAccount & accountNumberMatch): Extract the beneficiary/recipient account number digits shown. Compare against "${params.expectedAccountNumber}". If completely different -> false. If partially masked or unreadable -> false unless the visible digits unambiguously match and note it.
-6. DESTINATION ACCOUNT NAME (extractedAccountName & accountNameMatch): Extract the beneficiary/recipient account name and verify it matches "${params.expectedAccountName}".
-7. DATE & TIME COMPARISON (extractedDateTime, extractedDateTimeIso, dateTimeRecent):
-   - Extract the exact transaction date and time printed on the receipt (and convert to ISO-8601 assuming Nigeria WAT +01:00 if no timezone offset is printed, e.g. "2026-11-17T10:35:00+01:00").
-   - Compare it against Current Nigeria Time (${nowLagosFormatted}).
-   - If date/time is missing or illegible -> dateTimeRecent=false.
-   - If date/time is in the FUTURE (>15 minutes ahead of Current Nigeria Time) -> dateTimeRecent=false and verdict="mismatch".
-   - If receipt is OLDER than 12 hours compared to Current Nigeria Time -> dateTimeRecent=false. If older than 48 hours -> verdict="mismatch".
-8. SENDER & REFERENCE (extractedSenderName, extractedSenderBank, extractedReference): Extract sender name, sender bank, and Transaction Reference / Session ID / NIP Reference if shown.
+IMAGE PRE-SCAN METADATA:
+- Format: ${imageForensics.detectedFormat.toUpperCase()}
+- Dimensions: ${imageForensics.width ?? 'unknown'}x${imageForensics.height ?? 'unknown'}
+- Byte Size: ${Math.round(imageForensics.byteLength / 1024)} KB
+- Pre-scan Flags: ${imageForensics.flags.length ? imageForensics.flags.join(' | ') : 'None'}
 
-Respond strictly in JSON matching the schema.`,
-          },
-        ],
-      },
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            verdict: {
-              type: Type.STRING,
-              description: 'Must be one of: match, uncertain, mismatch',
-            },
-            confidence: {
-              type: Type.NUMBER,
-              description: 'Confidence score between 0 and 100',
-            },
-            extractedAmount: {
-              type: Type.NUMBER,
-              description: 'Numeric transfer amount extracted from receipt if visible',
-            },
-            extractedBank: {
-              type: Type.STRING,
-              description: 'Destination bank name printed on receipt',
-            },
-            extractedAccount: {
-              type: Type.STRING,
-              description: 'Destination account number printed on receipt',
-            },
-            extractedAccountName: {
-              type: Type.STRING,
-              description: 'Destination beneficiary account name printed on receipt',
-            },
-            extractedSenderName: {
-              type: Type.STRING,
-              description: 'Sender full name printed on receipt if visible',
-            },
-            extractedSenderBank: {
-              type: Type.STRING,
-              description: 'Sender bank name if visible',
-            },
-            extractedDateTime: {
-              type: Type.STRING,
-              description: 'Exact date and time string printed on the receipt',
-            },
-            extractedDateTimeIso: {
-              type: Type.STRING,
-              description:
-                'Receipt date & time converted to ISO-8601 string with +01:00 offset (or empty string if missing)',
-            },
-            extractedReference: {
-              type: Type.STRING,
-              description: 'Transaction reference or NIP session ID printed on receipt',
-            },
-            extractedStatus: {
-              type: Type.STRING,
-              description: 'Transfer status label printed on receipt (e.g. Successful, Pending, Failed)',
-            },
-            checks: {
-              type: Type.OBJECT,
-              properties: {
-                amountMatch: { type: Type.BOOLEAN },
-                bankMatch: { type: Type.BOOLEAN },
-                accountNumberMatch: { type: Type.BOOLEAN },
-                accountNameMatch: { type: Type.BOOLEAN },
-                statusSuccess: { type: Type.BOOLEAN },
-                dateTimeRecent: { type: Type.BOOLEAN },
-                noTampering: { type: Type.BOOLEAN },
-              },
-            },
-            summary: {
-              type: Type.STRING,
-              description:
-                'Detailed 1-2 sentence forensic verification summary covering amount, destination, status, and date/time comparison.',
-            },
-          },
-        },
-      },
-    });
+MANDATORY 10-POINT FORENSIC CHECKLIST:
+1. AUTHENTICITY & ANTI-TAMPERING (noTampering): Inspect pixel edges, font family/size/weight consistency, number alignment, halos/blur patches, color shifts, and compression mismatches around Amount, Account Number, Recipient Name, Status, Date/Time, and Reference. ANY edit or fake alert overlay -> noTampering=false.
+2. LAYOUT & FORMED-RECEIPT CHECK (layoutAuthentic): Verify this matches an authentic official Nigerian bank/fintech app receipt layout (proper bank logo, spacing, Naira glyph ₦, complete header/footer, no Canva/HTML mockup or generator watermarks, no missing core fields). If it looks generated/formed/synthetic/cropped -> layoutAuthentic=false.
+3. TRANSFER STATUS (statusSuccess): Must explicitly display "Successful", "Completed", "Transfer Successful", or equivalent final credit status. Pending, Processing, Failed, Reversed, Scheduled, or missing status -> statusSuccess=false.
+4. EXACT AMOUNT (extractedAmount & amountMatch): Extract exact principal transfer amount sent (do NOT add transfer fee unless combined). Must equal ${params.claimedAmount}.
+5. DESTINATION BANK (extractedBank & bankMatch): Compare beneficiary/recipient bank printed on receipt against "${params.expectedBank}".
+6. DESTINATION ACCOUNT NUMBER (extractedAccount & accountNumberMatch): Extract beneficiary account digits and match strictly against "${params.expectedAccountNumber}". Partially masked/cropped/unreadable digits -> accountNumberMatch=false.
+7. DESTINATION ACCOUNT NAME (extractedAccountName & accountNameMatch): Extract beneficiary name and match strictly against "${params.expectedAccountName}".
+8. DATE & TIME FRESHNESS (extractedDateTime, extractedDateTimeIso, dateTimeRecent): Convert printed date/time to ISO-8601 with +01:00 WAT offset. Missing/illegible -> false. Future (>15m ahead of ${nowLagosFormatted}) -> false & verdict="mismatch". Older than 12h -> false. Older than 48h -> verdict="mismatch".
+9. SENDER & REFERENCE (extractedSenderName, extractedSenderBank, extractedReference): Extract sender name, sender bank, and FULL Transaction Reference / Session ID / NIP Reference. If fake/missing/truncated, record it in fraudIndicators.
+10. FRAUD INDICATORS (fraudIndicators): List every visual anomaly, edited-looking text, missing mandatory field, or formed-receipt symptom. Only leave empty [] if the receipt is 100% genuine.
 
-    interface RawAiAudit {
-      verdict?: string;
-      confidence?: number;
-      extractedAmount?: number;
-      extractedBank?: string;
-      extractedAccount?: string;
-      extractedAccountName?: string;
-      extractedSenderName?: string;
-      extractedSenderBank?: string;
-      extractedDateTime?: string;
-      extractedDateTimeIso?: string;
-      extractedReference?: string;
-      extractedStatus?: string;
-      checks?: Partial<ReceiptAuditChecks>;
-      summary?: string;
-    }
+Respond strictly in JSON matching the schema.`;
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as RawAiAudit;
+  try {
+    const { parsed, modelUsed } = await runVisionForensicAuditWithFailover(
+      ai,
+      mimeType,
+      base64Data,
+      prompt,
+    );
 
     const rawVerdict: 'match' | 'uncertain' | 'mismatch' =
       parsed.verdict === 'match' || parsed.verdict === 'mismatch' || parsed.verdict === 'uncertain'
@@ -272,65 +400,123 @@ Respond strictly in JSON matching the schema.`,
 
     let verdict: 'match' | 'uncertain' | 'mismatch' = rawVerdict;
     let confidence =
-      typeof parsed.confidence === 'number' ? Math.max(0, Math.min(100, parsed.confidence)) : 50;
+      typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+        ? Math.max(0, Math.min(100, Math.round(parsed.confidence)))
+        : 50;
     const notes: string[] = [];
+    const forensicFlags: string[] = [...imageForensics.flags];
+
+    if (Array.isArray(parsed.fraudIndicators)) {
+      for (const flag of parsed.fraudIndicators) {
+        const cleanFlag = String(flag || '').trim();
+        if (cleanFlag && !forensicFlags.includes(cleanFlag)) {
+          forensicFlags.push(cleanFlag);
+        }
+      }
+    }
 
     // Deterministic check #1: Exact Amount
     const amountMatch =
       typeof parsed.extractedAmount === 'number' &&
       Number.isFinite(parsed.extractedAmount) &&
       Math.abs(parsed.extractedAmount - params.claimedAmount) <= 1 &&
-      parsed.checks?.amountMatch !== false;
-    if (!amountMatch && typeof parsed.extractedAmount === 'number') {
-      verdict = 'mismatch';
-      confidence = Math.max(confidence, 92);
-      notes.push(
-        `Amount mismatch: receipt shows ₦${parsed.extractedAmount.toLocaleString()} vs claimed ₦${params.claimedAmount.toLocaleString()}.`,
-      );
+      parsed.checks?.amountMatch === true;
+    if (!amountMatch) {
+      if (typeof parsed.extractedAmount === 'number') {
+        verdict = 'mismatch';
+        confidence = Math.max(confidence, 94);
+        notes.push(
+          `Amount mismatch: receipt shows ₦${parsed.extractedAmount.toLocaleString()} vs claimed ₦${params.claimedAmount.toLocaleString()}.`,
+        );
+      } else {
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Transfer amount could not be read reliably.');
+      }
     }
 
-    // Deterministic check #2: Destination Bank & Account Number & Account Name
-    const expectedDigits = params.expectedAccountNumber.replace(/\D/g, '');
-    const extractedDigits = (parsed.extractedAccount || '').replace(/\D/g, '');
-    let accountNumberMatch = Boolean(parsed.checks?.accountNumberMatch);
-    if (expectedDigits && extractedDigits.length >= 6) {
-      if (extractedDigits.includes(expectedDigits)) {
-        accountNumberMatch = true;
-      } else if (extractedDigits.length >= 10) {
-        accountNumberMatch = false;
+    // Deterministic check #2: Destination Account Number (strict equality)
+    const acctResult = strictAccountNumberMatches(
+      parsed.extractedAccount,
+      params.expectedAccountNumber,
+    );
+    let accountNumberMatch = parsed.checks?.accountNumberMatch === true && acctResult === 'exact';
+    if (acctResult === 'mismatch') {
+      accountNumberMatch = false;
+      verdict = 'mismatch';
+      confidence = Math.max(confidence, 95);
+      notes.push(
+        `Destination account mismatch: receipt shows ${parsed.extractedAccount} instead of ${params.expectedAccountNumber}.`,
+      );
+    } else if (!accountNumberMatch) {
+      if (verdict === 'match') verdict = 'uncertain';
+      notes.push('Destination account number is missing, masked, or could not be verified exactly.');
+    }
+
+    // Deterministic check #3: Destination Bank
+    const bankMatch =
+      parsed.checks?.bankMatch === true &&
+      Boolean(parsed.extractedBank && parsed.extractedBank.trim().length > 0);
+    if (!bankMatch) {
+      if (verdict === 'match') verdict = 'uncertain';
+      notes.push(`Destination bank did not confirm as "${params.expectedBank}".`);
+    }
+
+    // Deterministic check #4: Destination Account Name (strict token check)
+    const accountNameMatch =
+      parsed.checks?.accountNameMatch === true &&
+      strictNameTokensMatch(parsed.extractedAccountName, params.expectedAccountName);
+    if (!accountNameMatch) {
+      if (parsed.extractedAccountName && !strictNameTokensMatch(parsed.extractedAccountName, params.expectedAccountName)) {
+        verdict = 'mismatch';
+        confidence = Math.max(confidence, 90);
+        notes.push(
+          `Beneficiary name mismatch: receipt shows "${parsed.extractedAccountName}" instead of "${params.expectedAccountName}".`,
+        );
+      } else {
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Destination account name could not be matched strictly.');
+      }
+    }
+
+    // Deterministic check #5: Transfer Status
+    const statusText = (parsed.extractedStatus || '').toLowerCase();
+    const looksFailedStatus = /(pending|processing|failed|reversed|declined|scheduled|cancelled|canceled|incomplete|draft|preview)/.test(
+      statusText,
+    );
+    const statusSuccess = parsed.checks?.statusSuccess === true && !looksFailedStatus;
+    if (!statusSuccess) {
+      if (parsed.extractedStatus) {
         verdict = 'mismatch';
         confidence = Math.max(confidence, 92);
-        notes.push(
-          `Destination account mismatch: receipt shows ${parsed.extractedAccount} instead of ${params.expectedAccountNumber}.`,
-        );
+        notes.push(`Transfer status is "${parsed.extractedStatus}" (not successful).`);
+      } else {
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Successful transfer status is missing or illegible.');
       }
-    } else if (!parsed.extractedAccount) {
-      accountNumberMatch = false;
     }
 
-    const bankMatch =
-      Boolean(parsed.checks?.bankMatch) &&
-      Boolean(parsed.extractedBank && parsed.extractedBank.trim().length > 0);
+    // Deterministic check #6: Anti-tampering & Layout Authenticity (strictly default to false if omitted)
+    const metadataClean = imageForensics.metadataClean;
+    const layoutAuthentic = parsed.checks?.layoutAuthentic === true;
+    const noTampering =
+      parsed.checks?.noTampering === true &&
+      metadataClean &&
+      (parsed.fraudIndicators?.length ?? 0) === 0;
 
-    const accountNameMatch =
-      Boolean(parsed.checks?.accountNameMatch) ||
-      nameTokensMatch(parsed.extractedAccountName, params.expectedAccountName);
-
-    const statusSuccess = Boolean(parsed.checks?.statusSuccess);
-    const noTampering = parsed.checks?.noTampering !== false;
-    if (!noTampering) {
+    if (!noTampering || !layoutAuthentic) {
       verdict = 'mismatch';
-      confidence = Math.max(confidence, 90);
-      notes.push('Possible image tampering or cropped receipt detected.');
-    }
-    if (!statusSuccess && parsed.extractedStatus) {
-      verdict = 'mismatch';
-      confidence = Math.max(confidence, 90);
-      notes.push(`Transfer status is "${parsed.extractedStatus}" (not successful).`);
+      confidence = Math.max(confidence, 92);
+      if (!layoutAuthentic) {
+        forensicFlags.push('Receipt layout failed official Nigerian bank template authenticity check.');
+      }
+      if (!noTampering && !forensicFlags.length) {
+        forensicFlags.push('Possible visual tampering, editing overlay, or formed receipt detected.');
+      }
+      notes.push('Forged, formed, or tampered receipt indicators detected.');
     }
 
-    // Deterministic check #3: Date & Time Freshness vs Current Nigeria Time
-    let dateTimeRecent = Boolean(parsed.checks?.dateTimeRecent);
+    // Deterministic check #7: Date & Time Freshness vs Nigeria WAT
+    let dateTimeRecent = parsed.checks?.dateTimeRecent === true;
     let ageMinutes: number | undefined;
     if (parsed.extractedDateTimeIso) {
       const parsedMs = Date.parse(parsed.extractedDateTimeIso);
@@ -339,35 +525,40 @@ Respond strictly in JSON matching the schema.`,
         if (ageMinutes < -15) {
           dateTimeRecent = false;
           verdict = 'mismatch';
-          confidence = Math.max(confidence, 95);
+          confidence = Math.max(confidence, 96);
           notes.push(
             `Receipt timestamp (${parsed.extractedDateTime || parsed.extractedDateTimeIso}) is in the future compared to Nigeria time.`,
           );
         } else if (ageMinutes > 2880) {
           dateTimeRecent = false;
           verdict = 'mismatch';
-          confidence = Math.max(confidence, 90);
+          confidence = Math.max(confidence, 92);
           notes.push(
-            `Receipt is too old (${Math.round(ageMinutes / 60)}h ago vs current time).`,
+            `Receipt is too old (${Math.round(ageMinutes / 60)}h ago vs current Nigeria time).`,
           );
         } else if (ageMinutes > 720) {
           dateTimeRecent = false;
           if (verdict === 'match') verdict = 'uncertain';
           notes.push(
-            `Receipt is ${Math.round(ageMinutes / 60)}h old (over 12h auto-approval window); routed to Admin review.`,
+            `Receipt is ${Math.round(ageMinutes / 60)}h old (over 12h auto-approval window); routed to Team review.`,
           );
         } else {
           dateTimeRecent = true;
         }
+      } else {
+        dateTimeRecent = false;
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Receipt timestamp could not be parsed cleanly.');
       }
-    } else if (!parsed.extractedDateTime) {
+    } else {
       dateTimeRecent = false;
       if (verdict === 'match') verdict = 'uncertain';
-      notes.push('Receipt date & time could not be read clearly.');
+      notes.push('Receipt date & time is missing or illegible.');
     }
 
-    // Deterministic check #4: Unique Transaction Reference / Session ID
+    // Deterministic check #8: Unique & Valid Reference / Session ID + Replay Guard
     const cleanRef = (parsed.extractedReference || '').trim();
+    const refValidity = isValidBankReferenceFormat(cleanRef);
     const normRef = cleanRef.toLowerCase();
     const duplicateRef =
       normRef.length >= 6
@@ -379,12 +570,36 @@ Respond strictly in JSON matching the schema.`,
           )
         : undefined;
 
-    const uniqueReference = !duplicateRef;
+    const nearDuplicate =
+      !duplicateRef &&
+      parsed.extractedSenderName &&
+      existing.find((d) => {
+        if (d.status === 'rejected') return false;
+        if (Math.abs(d.amount - params.claimedAmount) > 1) return false;
+        if (!d.senderName) return false;
+        const ageDiffMin = Math.abs(now.getTime() - Date.parse(d.createdAt)) / 60000;
+        return (
+          ageDiffMin <= 5 &&
+          strictNameTokensMatch(parsed.extractedSenderName, d.senderName)
+        );
+      });
+
+    const uniqueReference = refValidity.valid && !duplicateRef && !nearDuplicate;
+    if (!refValidity.valid && refValidity.reason) {
+      if (verdict === 'match') verdict = 'uncertain';
+      forensicFlags.push(refValidity.reason);
+      notes.push(refValidity.reason);
+    }
     if (duplicateRef) {
       verdict = 'mismatch';
       confidence = 99;
       notes.push(
         `Duplicate bank reference "${cleanRef}" was already used on deposit #${duplicateRef.id}.`,
+      );
+    } else if (nearDuplicate) {
+      if (verdict === 'match') verdict = 'uncertain';
+      notes.push(
+        `Possible replay: similar ₦${params.claimedAmount.toLocaleString()} transfer from same sender submitted within 5 minutes (#${nearDuplicate.id}).`,
       );
     }
 
@@ -397,24 +612,22 @@ Respond strictly in JSON matching the schema.`,
       dateTimeRecent,
       noTampering,
       uniqueReference,
+      layoutAuthentic,
+      metadataClean,
     };
 
-    const allChecksPassed =
-      checks.amountMatch &&
-      checks.bankMatch &&
-      checks.accountNumberMatch &&
-      checks.accountNameMatch &&
-      checks.statusSuccess &&
-      checks.dateTimeRecent &&
-      checks.noTampering &&
-      checks.uniqueReference;
+    const qualityScore = computeReceiptQualityScore(checks);
+    const allChecksPassed = qualityScore === 100 && forensicFlags.length === 0;
 
     if (!allChecksPassed && verdict === 'match') {
       verdict = 'uncertain';
     }
 
-    const baseSummary = parsed.summary || 'Team receipt inspection completed.';
-    const finalSummary = notes.length > 0 ? `${baseSummary} Checks: ${notes.join(' ')}` : baseSummary;
+    const baseSummary = parsed.summary || 'Team receipt quality inspection completed.';
+    const finalSummary =
+      notes.length > 0
+        ? `${baseSummary} Quality: ${qualityScore}%. Checks: ${notes.join(' ')}`
+        : `${baseSummary} Quality Score: ${qualityScore}%.`;
 
     return {
       receiptHash,
@@ -422,6 +635,9 @@ Respond strictly in JSON matching the schema.`,
       aiAudit: {
         verdict,
         confidence,
+        qualityScore,
+        forensicFlags: forensicFlags.length > 0 ? forensicFlags : undefined,
+        modelUsed,
         extractedAmount:
           typeof parsed.extractedAmount === 'number' ? parsed.extractedAmount : undefined,
         extractedBank: parsed.extractedBank,
@@ -440,15 +656,18 @@ Respond strictly in JSON matching the schema.`,
       },
     };
   } catch (err) {
-    console.error('Gemini receipt verification error:', err);
+    console.error('Gemini receipt verification failover exhausted:', err);
     return {
       receiptHash,
       allChecksPassed: false,
       aiAudit: {
         verdict: 'unavailable',
         confidence: 0,
+        qualityScore: imageForensics.metadataClean ? 5 : 0,
+        forensicFlags: imageForensics.flags.length ? imageForensics.flags : undefined,
         inspectedAt: nowIso,
-        summary: 'Automated receipt check temporarily unavailable; queued for manual Team inspection.',
+        summary:
+          'Automated verification engine is retrying; deposit queued for 24/7 automatic re-verification and Team review.',
       },
     };
   }

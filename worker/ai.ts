@@ -1,4 +1,12 @@
 import type { ReceiptAiAudit, ReceiptAuditChecks } from '../src/types.ts';
+import {
+  computeReceiptQualityScore,
+  extractJsonFromModelText,
+  inspectReceiptImageBytes,
+  isValidBankReferenceFormat,
+  strictAccountNumberMatches,
+  strictNameTokensMatch,
+} from '../shared/receiptForensics.ts';
 import { sha256Hex } from './crypto.ts';
 
 export interface ExistingDepositSnapshot {
@@ -8,6 +16,7 @@ export interface ExistingDepositSnapshot {
   amount: number;
   status: string;
   createdAt: string;
+  senderName?: string;
 }
 
 export interface ReceiptVerificationResult {
@@ -16,20 +25,142 @@ export interface ReceiptVerificationResult {
   allChecksPassed: boolean;
 }
 
-function normalizeText(value: string | undefined): string {
-  return (value || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').replace(/\s+/g, ' ').trim();
+interface RawAiAudit {
+  verdict?: string;
+  confidence?: number;
+  extractedAmount?: number;
+  extractedBank?: string;
+  extractedAccount?: string;
+  extractedAccountName?: string;
+  extractedSenderName?: string;
+  extractedSenderBank?: string;
+  extractedDateTime?: string;
+  extractedDateTimeIso?: string;
+  extractedReference?: string;
+  extractedStatus?: string;
+  fraudIndicators?: string[];
+  checks?: Partial<ReceiptAuditChecks>;
+  summary?: string;
 }
 
-function nameTokensMatch(extracted: string | undefined, expected: string): boolean {
-  const expTokens = normalizeText(expected)
-    .split(' ')
-    .filter((t) => t.length >= 2);
-  const extTokens = normalizeText(extracted)
-    .split(' ')
-    .filter((t) => t.length >= 2);
-  if (expTokens.length === 0 || extTokens.length === 0) return false;
-  const matched = expTokens.filter((token) => extTokens.includes(token));
-  return matched.length >= Math.min(2, expTokens.length);
+const WORKER_SYSTEM_INSTRUCTION = `You are a strict forensic Nigerian bank transfer auditor protecting SureDeal Store against fake alerts and formed (fabricated/edited) bank receipts.
+Approve ONLY genuinely authentic, complete, unedited bank transfer receipts from real Nigerian banks or fintech apps (Moniepoint, OPay, PalmPay, Kuda, GTBank, Access, Zenith, UBA, FirstBank, Fidelity, Stanbic, Wema, Sterling, FCMB, Union, Keystone, Polaris, Providus, VFD, Rubies, FairMoney, Carbon).
+Inspect carefully for formed/forged receipts: fake receipt generator templates, Canva/HTML mockups, mismatched font sizes/weights, pixel halos/blur patches around numbers/names/dates/status, wrong ₦ glyph, cropped edges, missing mandatory fields, or non-receipt images.
+If ANY tampering or fabrication is suspected, set noTampering=false and/or layoutAuthentic=false, list every concrete reason in fraudIndicators, and NEVER output verdict="match".`;
+
+async function callWorkerGeminiFailover(
+  apiKey: string,
+  mimeType: string,
+  base64Data: string,
+  prompt: string,
+): Promise<{ parsed: RawAiAudit; modelUsed: string }> {
+  const models = [
+    { name: 'gemini-4-hydrogen', delayMs: 0 },
+    { name: 'gemini-helium', delayMs: 400 },
+    { name: 'gemini-3.5-flash-lite', delayMs: 900 },
+  ];
+
+  let lastErr: unknown;
+  for (const m of models) {
+    if (m.delayMs > 0) {
+      await new Promise((r) => setTimeout(r, m.delayMs));
+    }
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${m.name}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      let resp: Response;
+      try {
+        resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'aistudio-build',
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: WORKER_SYSTEM_INSTRUCTION }],
+            },
+            contents: [
+              {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: base64Data,
+                    },
+                  },
+                  { text: prompt },
+                ],
+              },
+            ],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: 'OBJECT',
+                properties: {
+                  verdict: { type: 'STRING' },
+                  confidence: { type: 'NUMBER' },
+                  extractedAmount: { type: 'NUMBER' },
+                  extractedBank: { type: 'STRING' },
+                  extractedAccount: { type: 'STRING' },
+                  extractedAccountName: { type: 'STRING' },
+                  extractedSenderName: { type: 'STRING' },
+                  extractedSenderBank: { type: 'STRING' },
+                  extractedDateTime: { type: 'STRING' },
+                  extractedDateTimeIso: { type: 'STRING' },
+                  extractedReference: { type: 'STRING' },
+                  extractedStatus: { type: 'STRING' },
+                  fraudIndicators: {
+                    type: 'ARRAY',
+                    items: { type: 'STRING' },
+                  },
+                  checks: {
+                    type: 'OBJECT',
+                    properties: {
+                      amountMatch: { type: 'BOOLEAN' },
+                      bankMatch: { type: 'BOOLEAN' },
+                      accountNumberMatch: { type: 'BOOLEAN' },
+                      accountNameMatch: { type: 'BOOLEAN' },
+                      statusSuccess: { type: 'BOOLEAN' },
+                      dateTimeRecent: { type: 'BOOLEAN' },
+                      noTampering: { type: 'BOOLEAN' },
+                      layoutAuthentic: { type: 'BOOLEAN' },
+                    },
+                  },
+                  summary: { type: 'STRING' },
+                },
+              },
+            },
+          }),
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      if (!resp.ok) {
+        throw new Error(`Gemini ${m.name} HTTP ${resp.status}`);
+      }
+
+      const payload = (await resp.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{ text?: string }>;
+          };
+        }>;
+      };
+      const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      const parsed = JSON.parse(extractJsonFromModelText(rawText)) as RawAiAudit;
+      if (parsed && typeof parsed === 'object') {
+        return { parsed, modelUsed: m.name };
+      }
+      throw new Error(`Gemini ${m.name} returned empty JSON`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr ?? new Error('All worker AI receipt verification models failed');
 }
 
 export async function verifyMoniepointReceiptWithAiWeb(params: {
@@ -41,15 +172,18 @@ export async function verifyMoniepointReceiptWithAiWeb(params: {
   existingDeposits?: ExistingDepositSnapshot[];
   geminiApiKey?: string;
 }): Promise<ReceiptVerificationResult> {
+  const now = new Date();
+  const nowIso = now.toISOString();
   const match = params.receiptDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) {
     return {
       aiAudit: {
-        verdict: 'uncertain',
-        confidence: 0,
-        inspectedAt: new Date().toISOString(),
-        summary:
-          'Receipt file format could not be parsed for image inspection; awaiting manual Team review.',
+        verdict: 'mismatch',
+        confidence: 95,
+        qualityScore: 0,
+        forensicFlags: ['Receipt file is not a valid base64-encoded image.'],
+        inspectedAt: nowIso,
+        summary: 'Invalid receipt image format rejected during 100% quality check.',
       },
       allChecksPassed: false,
     };
@@ -64,24 +198,60 @@ export async function verifyMoniepointReceiptWithAiWeb(params: {
     (d) => d.receiptHash === receiptHash && d.status !== 'rejected',
   );
   if (duplicateImage) {
+    const checks: ReceiptAuditChecks = {
+      amountMatch: false,
+      bankMatch: false,
+      accountNumberMatch: false,
+      accountNameMatch: false,
+      statusSuccess: false,
+      dateTimeRecent: false,
+      noTampering: false,
+      uniqueReference: false,
+      layoutAuthentic: false,
+      metadataClean: false,
+    };
     return {
       receiptHash,
       allChecksPassed: false,
       aiAudit: {
         verdict: 'mismatch',
         confidence: 99,
-        inspectedAt: new Date().toISOString(),
-        checks: {
-          amountMatch: false,
-          bankMatch: false,
-          accountNumberMatch: false,
-          accountNameMatch: false,
-          statusSuccess: false,
-          dateTimeRecent: false,
-          noTampering: false,
-          uniqueReference: false,
-        },
+        qualityScore: 0,
+        forensicFlags: [
+          `Duplicate screenshot matches existing deposit #${duplicateImage.id} (${duplicateImage.status}).`,
+        ],
+        inspectedAt: nowIso,
+        checks,
         summary: `Duplicate receipt image blocked: identical screenshot was already submitted on deposit #${duplicateImage.id} (${duplicateImage.status}).`,
+      },
+    };
+  }
+
+  const imageForensics = inspectReceiptImageBytes(base64Data, mimeType);
+  if (!imageForensics.validHeader || imageForensics.editingSignatures.length > 0) {
+    const checks: ReceiptAuditChecks = {
+      amountMatch: false,
+      bankMatch: false,
+      accountNumberMatch: false,
+      accountNameMatch: false,
+      statusSuccess: false,
+      dateTimeRecent: false,
+      noTampering: false,
+      uniqueReference: true,
+      layoutAuthentic: false,
+      metadataClean: false,
+    };
+    return {
+      receiptHash,
+      allChecksPassed: false,
+      aiAudit: {
+        verdict: 'mismatch',
+        confidence: 96,
+        qualityScore: computeReceiptQualityScore(checks),
+        forensicFlags: imageForensics.flags,
+        inspectedAt: nowIso,
+        checks,
+        summary: `Receipt rejected by forensic integrity check: ${imageForensics.flags.join(' ')}`,
       },
     };
   }
@@ -94,15 +264,15 @@ export async function verifyMoniepointReceiptWithAiWeb(params: {
       aiAudit: {
         verdict: 'unavailable',
         confidence: 0,
-        inspectedAt: new Date().toISOString(),
+        qualityScore: imageForensics.metadataClean ? 5 : 0,
+        forensicFlags: imageForensics.flags.length ? imageForensics.flags : undefined,
+        inspectedAt: nowIso,
         summary:
-          'Automated verification is temporarily offline; routed directly to our Team verification desk.',
+          'Automated verification engine is retrying; deposit queued for 24/7 automatic re-verification and Team review.',
       },
     };
   }
 
-  const now = new Date();
-  const nowIso = now.toISOString();
   const nowLagosFormatted = new Intl.DateTimeFormat('en-NG', {
     timeZone: 'Africa/Lagos',
     dateStyle: 'full',
@@ -110,121 +280,44 @@ export async function verifyMoniepointReceiptWithAiWeb(params: {
   }).format(now);
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const prompt = `You are a strict forensic Nigerian bank transfer auditor for SureDeal Store.
-Inspect EVERY detail visible on this receipt image and compare it rigorously against expected values and current Nigeria time.
+    const prompt = `Perform a strict 100% quality forensic audit of this Nigerian bank transfer receipt image.
 
 CURRENT SERVER REFERENCE TIME:
 - Current Nigeria Time (WAT / Africa/Lagos, UTC+1): ${nowLagosFormatted}
 - Current UTC ISO Timestamp: ${nowIso}
 
-EXPECTED DEPOSIT DETAILS TO VERIFY:
+EXPECTED DEPOSIT DETAILS:
 - Claimed Deposit Amount (NGN): ${params.claimedAmount}
 - Expected Destination Bank: ${params.expectedBank}
 - Expected Destination Account Number: ${params.expectedAccountNumber}
 - Expected Destination Account Name: ${params.expectedAccountName}
 
-FORENSIC CHECKLIST (ALL MUST BE INSPECTED):
-1. AUTHENTICITY & TAMPERING (noTampering): Is this an authentic, unedited Nigerian bank transfer receipt?
-2. TRANSFER STATUS (statusSuccess): Does the receipt explicitly show "Successful", "Completed", or "Transfer Successful"?
-3. EXACT AMOUNT (extractedAmount & amountMatch): Extract the exact transfer amount sent. It must equal ${params.claimedAmount}.
-4. DESTINATION BANK (extractedBank & bankMatch): Compare beneficiary bank against "${params.expectedBank}".
-5. DESTINATION ACCOUNT NUMBER (extractedAccount & accountNumberMatch): Compare beneficiary account digits against "${params.expectedAccountNumber}".
-6. DESTINATION ACCOUNT NAME (extractedAccountName & accountNameMatch): Compare beneficiary name against "${params.expectedAccountName}".
-7. DATE & TIME COMPARISON (extractedDateTime, extractedDateTimeIso, dateTimeRecent):
-   - Convert printed date/time to ISO-8601 assuming Nigeria WAT +01:00 if no offset is printed.
-   - Compare against ${nowLagosFormatted}. Future (>15m ahead) or >48h old -> verdict="mismatch".
-8. SENDER & REFERENCE (extractedSenderName, extractedSenderBank, extractedReference): Extract sender details and transaction reference / NIP session ID.
+IMAGE PRE-SCAN METADATA:
+- Format: ${imageForensics.detectedFormat.toUpperCase()}
+- Dimensions: ${imageForensics.width ?? 'unknown'}x${imageForensics.height ?? 'unknown'}
+- Byte Size: ${Math.round(imageForensics.byteLength / 1024)} KB
+- Pre-scan Flags: ${imageForensics.flags.length ? imageForensics.flags.join(' | ') : 'None'}
+
+CHECKLIST:
+1. noTampering: Check for photoshopped/overlaid text, mismatched font sizes/colors, blur patches, halos, or fake alert overlays.
+2. layoutAuthentic: Verify official Nigerian bank receipt layout (no fake generator templates, Canva/HTML mockups, or missing core fields).
+3. statusSuccess: Must explicitly show Successful/Completed. Pending/Processing/Failed/Reversed -> false.
+4. amountMatch & extractedAmount: Must equal ${params.claimedAmount}.
+5. bankMatch & extractedBank: Compare destination bank against "${params.expectedBank}".
+6. accountNumberMatch & extractedAccount: Strictly match "${params.expectedAccountNumber}".
+7. accountNameMatch & extractedAccountName: Strictly match "${params.expectedAccountName}".
+8. dateTimeRecent, extractedDateTime, extractedDateTimeIso (+01:00 WAT): Future (>15m ahead) or >48h old -> verdict="mismatch". >12h old -> false.
+9. extractedSenderName, extractedSenderBank, extractedReference (full transaction ref / NIP session ID).
+10. fraudIndicators: Array of every forgery/formed-receipt indicator found ([] only if 100% genuine).
 
 Respond strictly in JSON.`;
 
-    const resp = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'aistudio-build',
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64Data,
-                },
-              },
-              { text: prompt },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'OBJECT',
-            properties: {
-              verdict: { type: 'STRING' },
-              confidence: { type: 'NUMBER' },
-              extractedAmount: { type: 'NUMBER' },
-              extractedBank: { type: 'STRING' },
-              extractedAccount: { type: 'STRING' },
-              extractedAccountName: { type: 'STRING' },
-              extractedSenderName: { type: 'STRING' },
-              extractedSenderBank: { type: 'STRING' },
-              extractedDateTime: { type: 'STRING' },
-              extractedDateTimeIso: { type: 'STRING' },
-              extractedReference: { type: 'STRING' },
-              extractedStatus: { type: 'STRING' },
-              checks: {
-                type: 'OBJECT',
-                properties: {
-                  amountMatch: { type: 'BOOLEAN' },
-                  bankMatch: { type: 'BOOLEAN' },
-                  accountNumberMatch: { type: 'BOOLEAN' },
-                  accountNameMatch: { type: 'BOOLEAN' },
-                  statusSuccess: { type: 'BOOLEAN' },
-                  dateTimeRecent: { type: 'BOOLEAN' },
-                  noTampering: { type: 'BOOLEAN' },
-                },
-              },
-              summary: { type: 'STRING' },
-            },
-          },
-        },
-      }),
-    });
-
-    if (!resp.ok) {
-      throw new Error(`Gemini HTTP ${resp.status}`);
-    }
-
-    const payload = (await resp.json()) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{ text?: string }>;
-        };
-      }>;
-    };
-    const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-
-    interface RawAiAudit {
-      verdict?: string;
-      confidence?: number;
-      extractedAmount?: number;
-      extractedBank?: string;
-      extractedAccount?: string;
-      extractedAccountName?: string;
-      extractedSenderName?: string;
-      extractedSenderBank?: string;
-      extractedDateTime?: string;
-      extractedDateTimeIso?: string;
-      extractedReference?: string;
-      extractedStatus?: string;
-      checks?: Partial<ReceiptAuditChecks>;
-      summary?: string;
-    }
-
-    const parsed = JSON.parse(rawText.trim()) as RawAiAudit;
+    const { parsed, modelUsed } = await callWorkerGeminiFailover(
+      apiKey,
+      mimeType,
+      base64Data,
+      prompt,
+    );
 
     const rawVerdict: 'match' | 'uncertain' | 'mismatch' =
       parsed.verdict === 'match' || parsed.verdict === 'mismatch' || parsed.verdict === 'uncertain'
@@ -233,62 +326,119 @@ Respond strictly in JSON.`;
 
     let verdict: 'match' | 'uncertain' | 'mismatch' = rawVerdict;
     let confidence =
-      typeof parsed.confidence === 'number' ? Math.max(0, Math.min(100, parsed.confidence)) : 50;
+      typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+        ? Math.max(0, Math.min(100, Math.round(parsed.confidence)))
+        : 50;
     const notes: string[] = [];
+    const forensicFlags: string[] = [...imageForensics.flags];
+
+    if (Array.isArray(parsed.fraudIndicators)) {
+      for (const flag of parsed.fraudIndicators) {
+        const cleanFlag = String(flag || '').trim();
+        if (cleanFlag && !forensicFlags.includes(cleanFlag)) {
+          forensicFlags.push(cleanFlag);
+        }
+      }
+    }
 
     const amountMatch =
       typeof parsed.extractedAmount === 'number' &&
       Number.isFinite(parsed.extractedAmount) &&
       Math.abs(parsed.extractedAmount - params.claimedAmount) <= 1 &&
-      parsed.checks?.amountMatch !== false;
-    if (!amountMatch && typeof parsed.extractedAmount === 'number') {
-      verdict = 'mismatch';
-      confidence = Math.max(confidence, 92);
-      notes.push(
-        `Amount mismatch: receipt shows ₦${parsed.extractedAmount.toLocaleString()} vs claimed ₦${params.claimedAmount.toLocaleString()}.`,
-      );
+      parsed.checks?.amountMatch === true;
+    if (!amountMatch) {
+      if (typeof parsed.extractedAmount === 'number') {
+        verdict = 'mismatch';
+        confidence = Math.max(confidence, 94);
+        notes.push(
+          `Amount mismatch: receipt shows ₦${parsed.extractedAmount.toLocaleString()} vs claimed ₦${params.claimedAmount.toLocaleString()}.`,
+        );
+      } else {
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Transfer amount could not be read reliably.');
+      }
     }
 
-    const expectedDigits = params.expectedAccountNumber.replace(/\D/g, '');
-    const extractedDigits = (parsed.extractedAccount || '').replace(/\D/g, '');
-    let accountNumberMatch = Boolean(parsed.checks?.accountNumberMatch);
-    if (expectedDigits && extractedDigits.length >= 6) {
-      if (extractedDigits.includes(expectedDigits)) {
-        accountNumberMatch = true;
-      } else if (extractedDigits.length >= 10) {
-        accountNumberMatch = false;
-        verdict = 'mismatch';
-        confidence = Math.max(confidence, 92);
-        notes.push(
-          `Destination account mismatch: receipt shows ${parsed.extractedAccount} instead of ${params.expectedAccountNumber}.`,
-        );
-      }
-    } else if (!parsed.extractedAccount) {
+    const acctResult = strictAccountNumberMatches(
+      parsed.extractedAccount,
+      params.expectedAccountNumber,
+    );
+    let accountNumberMatch = parsed.checks?.accountNumberMatch === true && acctResult === 'exact';
+    if (acctResult === 'mismatch') {
       accountNumberMatch = false;
+      verdict = 'mismatch';
+      confidence = Math.max(confidence, 95);
+      notes.push(
+        `Destination account mismatch: receipt shows ${parsed.extractedAccount} instead of ${params.expectedAccountNumber}.`,
+      );
+    } else if (!accountNumberMatch) {
+      if (verdict === 'match') verdict = 'uncertain';
+      notes.push('Destination account number is missing, masked, or could not be verified exactly.');
     }
 
     const bankMatch =
-      Boolean(parsed.checks?.bankMatch) &&
+      parsed.checks?.bankMatch === true &&
       Boolean(parsed.extractedBank && parsed.extractedBank.trim().length > 0);
+    if (!bankMatch) {
+      if (verdict === 'match') verdict = 'uncertain';
+      notes.push(`Destination bank did not confirm as "${params.expectedBank}".`);
+    }
 
     const accountNameMatch =
-      Boolean(parsed.checks?.accountNameMatch) ||
-      nameTokensMatch(parsed.extractedAccountName, params.expectedAccountName);
-
-    const statusSuccess = Boolean(parsed.checks?.statusSuccess);
-    const noTampering = parsed.checks?.noTampering !== false;
-    if (!noTampering) {
-      verdict = 'mismatch';
-      confidence = Math.max(confidence, 90);
-      notes.push('Possible image tampering or cropped receipt detected.');
+      parsed.checks?.accountNameMatch === true &&
+      strictNameTokensMatch(parsed.extractedAccountName, params.expectedAccountName);
+    if (!accountNameMatch) {
+      if (
+        parsed.extractedAccountName &&
+        !strictNameTokensMatch(parsed.extractedAccountName, params.expectedAccountName)
+      ) {
+        verdict = 'mismatch';
+        confidence = Math.max(confidence, 90);
+        notes.push(
+          `Beneficiary name mismatch: receipt shows "${parsed.extractedAccountName}" instead of "${params.expectedAccountName}".`,
+        );
+      } else {
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Destination account name could not be matched strictly.');
+      }
     }
-    if (!statusSuccess && parsed.extractedStatus) {
-      verdict = 'mismatch';
-      confidence = Math.max(confidence, 90);
-      notes.push(`Transfer status is "${parsed.extractedStatus}" (not successful).`);
+
+    const statusText = (parsed.extractedStatus || '').toLowerCase();
+    const looksFailedStatus = /(pending|processing|failed|reversed|declined|scheduled|cancelled|canceled|incomplete|draft|preview)/.test(
+      statusText,
+    );
+    const statusSuccess = parsed.checks?.statusSuccess === true && !looksFailedStatus;
+    if (!statusSuccess) {
+      if (parsed.extractedStatus) {
+        verdict = 'mismatch';
+        confidence = Math.max(confidence, 92);
+        notes.push(`Transfer status is "${parsed.extractedStatus}" (not successful).`);
+      } else {
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Successful transfer status is missing or illegible.');
+      }
     }
 
-    let dateTimeRecent = Boolean(parsed.checks?.dateTimeRecent);
+    const metadataClean = imageForensics.metadataClean;
+    const layoutAuthentic = parsed.checks?.layoutAuthentic === true;
+    const noTampering =
+      parsed.checks?.noTampering === true &&
+      metadataClean &&
+      (parsed.fraudIndicators?.length ?? 0) === 0;
+
+    if (!noTampering || !layoutAuthentic) {
+      verdict = 'mismatch';
+      confidence = Math.max(confidence, 92);
+      if (!layoutAuthentic) {
+        forensicFlags.push('Receipt layout failed official Nigerian bank template authenticity check.');
+      }
+      if (!noTampering && !forensicFlags.length) {
+        forensicFlags.push('Possible visual tampering, editing overlay, or formed receipt detected.');
+      }
+      notes.push('Forged, formed, or tampered receipt indicators detected.');
+    }
+
+    let dateTimeRecent = parsed.checks?.dateTimeRecent === true;
     let ageMinutes: number | undefined;
     if (parsed.extractedDateTimeIso) {
       const parsedMs = Date.parse(parsed.extractedDateTimeIso);
@@ -297,32 +447,37 @@ Respond strictly in JSON.`;
         if (ageMinutes < -15) {
           dateTimeRecent = false;
           verdict = 'mismatch';
-          confidence = Math.max(confidence, 95);
+          confidence = Math.max(confidence, 96);
           notes.push(
             `Receipt timestamp (${parsed.extractedDateTime || parsed.extractedDateTimeIso}) is in the future compared to Nigeria time.`,
           );
         } else if (ageMinutes > 2880) {
           dateTimeRecent = false;
           verdict = 'mismatch';
-          confidence = Math.max(confidence, 90);
+          confidence = Math.max(confidence, 92);
           notes.push(`Receipt is too old (${Math.round(ageMinutes / 60)}h ago vs current time).`);
         } else if (ageMinutes > 720) {
           dateTimeRecent = false;
           if (verdict === 'match') verdict = 'uncertain';
           notes.push(
-            `Receipt is ${Math.round(ageMinutes / 60)}h old (over 12h auto-approval window); routed to Admin review.`,
+            `Receipt is ${Math.round(ageMinutes / 60)}h old (over 12h auto-approval window); routed to Team review.`,
           );
         } else {
           dateTimeRecent = true;
         }
+      } else {
+        dateTimeRecent = false;
+        if (verdict === 'match') verdict = 'uncertain';
+        notes.push('Receipt timestamp could not be parsed cleanly.');
       }
-    } else if (!parsed.extractedDateTime) {
+    } else {
       dateTimeRecent = false;
       if (verdict === 'match') verdict = 'uncertain';
-      notes.push('Receipt date & time could not be read clearly.');
+      notes.push('Receipt date & time is missing or illegible.');
     }
 
     const cleanRef = (parsed.extractedReference || '').trim();
+    const refValidity = isValidBankReferenceFormat(cleanRef);
     const normRef = cleanRef.toLowerCase();
     const duplicateRef =
       normRef.length >= 6
@@ -334,12 +489,36 @@ Respond strictly in JSON.`;
           )
         : undefined;
 
-    const uniqueReference = !duplicateRef;
+    const nearDuplicate =
+      !duplicateRef &&
+      parsed.extractedSenderName &&
+      existing.find((d) => {
+        if (d.status === 'rejected') return false;
+        if (Math.abs(d.amount - params.claimedAmount) > 1) return false;
+        if (!d.senderName) return false;
+        const ageDiffMin = Math.abs(now.getTime() - Date.parse(d.createdAt)) / 60000;
+        return (
+          ageDiffMin <= 5 &&
+          strictNameTokensMatch(parsed.extractedSenderName, d.senderName)
+        );
+      });
+
+    const uniqueReference = refValidity.valid && !duplicateRef && !nearDuplicate;
+    if (!refValidity.valid && refValidity.reason) {
+      if (verdict === 'match') verdict = 'uncertain';
+      forensicFlags.push(refValidity.reason);
+      notes.push(refValidity.reason);
+    }
     if (duplicateRef) {
       verdict = 'mismatch';
       confidence = 99;
       notes.push(
         `Duplicate bank reference "${cleanRef}" was already used on deposit #${duplicateRef.id}.`,
+      );
+    } else if (nearDuplicate) {
+      if (verdict === 'match') verdict = 'uncertain';
+      notes.push(
+        `Possible replay: similar ₦${params.claimedAmount.toLocaleString()} transfer from same sender submitted within 5 minutes (#${nearDuplicate.id}).`,
       );
     }
 
@@ -352,24 +531,22 @@ Respond strictly in JSON.`;
       dateTimeRecent,
       noTampering,
       uniqueReference,
+      layoutAuthentic,
+      metadataClean,
     };
 
-    const allChecksPassed =
-      checks.amountMatch &&
-      checks.bankMatch &&
-      checks.accountNumberMatch &&
-      checks.accountNameMatch &&
-      checks.statusSuccess &&
-      checks.dateTimeRecent &&
-      checks.noTampering &&
-      checks.uniqueReference;
+    const qualityScore = computeReceiptQualityScore(checks);
+    const allChecksPassed = qualityScore === 100 && forensicFlags.length === 0;
 
     if (!allChecksPassed && verdict === 'match') {
       verdict = 'uncertain';
     }
 
-    const baseSummary = parsed.summary || 'Team receipt inspection completed.';
-    const finalSummary = notes.length > 0 ? `${baseSummary} Checks: ${notes.join(' ')}` : baseSummary;
+    const baseSummary = parsed.summary || 'Team receipt quality inspection completed.';
+    const finalSummary =
+      notes.length > 0
+        ? `${baseSummary} Quality: ${qualityScore}%. Checks: ${notes.join(' ')}`
+        : `${baseSummary} Quality Score: ${qualityScore}%.`;
 
     return {
       receiptHash,
@@ -377,6 +554,9 @@ Respond strictly in JSON.`;
       aiAudit: {
         verdict,
         confidence,
+        qualityScore,
+        forensicFlags: forensicFlags.length > 0 ? forensicFlags : undefined,
+        modelUsed,
         extractedAmount:
           typeof parsed.extractedAmount === 'number' ? parsed.extractedAmount : undefined,
         extractedBank: parsed.extractedBank,
@@ -395,15 +575,18 @@ Respond strictly in JSON.`;
       },
     };
   } catch (err) {
-    console.error('Worker Gemini receipt verification error:', err);
+    console.error('Worker Gemini receipt verification failover exhausted:', err);
     return {
       receiptHash,
       allChecksPassed: false,
       aiAudit: {
         verdict: 'unavailable',
         confidence: 0,
+        qualityScore: imageForensics.metadataClean ? 5 : 0,
+        forensicFlags: imageForensics.flags.length ? imageForensics.flags : undefined,
         inspectedAt: nowIso,
-        summary: 'Automated receipt check temporarily unavailable; queued for manual Team inspection.',
+        summary:
+          'Automated verification engine is retrying; deposit queued for 24/7 automatic re-verification and Team review.',
       },
     };
   }

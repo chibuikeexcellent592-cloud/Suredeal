@@ -40,11 +40,15 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
 
   // Email verification step state
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
-  const [otpCode, setOtpCode] = useState('');
+  const [verifySessionId, setVerifySessionId] = useState<string>('');
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [verifyInfo, setVerifyInfo] = useState('');
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [expirySecondsLeft, setExpirySecondsLeft] = useState(0);
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -54,6 +58,8 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   const settings = catalog?.settings;
   const siteName = settings?.siteName || 'SureDeal Store';
   const maintenance = Boolean(settings?.maintenanceMode);
+  const otpRequired = settings?.requireEmailVerification !== false;
+  const otpCode = otpDigits.join('');
   const googleEnabled = Boolean(
     !maintenance && !verifyEmail && settings?.googleAuthEnabled && settings?.googleClientId?.trim(),
   );
@@ -63,7 +69,10 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
     setMode(initialMode);
     setErrorMsg('');
     setVerifyEmail(null);
-    setOtpCode('');
+    setVerifySessionId('');
+    setOtpDigits(['', '', '', '', '', '']);
+    setExpiresAt(null);
+    setExpirySecondsLeft(0);
   }, [initialMode]);
 
   useEffect(() => {
@@ -81,6 +90,27 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
     const t = window.setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
     return () => window.clearTimeout(t);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (!verifyEmail || !expiresAt) {
+      setExpirySecondsLeft(0);
+      return;
+    }
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      setExpirySecondsLeft(remaining);
+    };
+    updateRemaining();
+    const interval = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(interval);
+  }, [verifyEmail, expiresAt]);
+
+  useEffect(() => {
+    if (verifyEmail) {
+      const focusTimer = window.setTimeout(() => otpInputRefs.current[0]?.focus(), 80);
+      return () => window.clearTimeout(focusTimer);
+    }
+  }, [verifyEmail]);
 
   useEffect(() => {
     if (!googleEnabled || !googleClientId || !googleBtnRef.current) return;
@@ -170,16 +200,22 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
         if (res.user) {
           notify(`Welcome to ${siteName}, ${res.user.name}!`, 'success');
           onSuccess(res.user);
-        } else if (res.requiresVerification) {
+        } else if (res.requiresVerification && res.sessionId && res.mailSent !== false) {
           const targetEmail = res.email || email.trim().toLowerCase();
           setVerifyEmail(targetEmail);
-          setOtpCode('');
-          setResendCooldown(30);
+          setVerifySessionId(res.sessionId);
+          setOtpDigits(['', '', '', '', '', '']);
+          setExpiresAt(res.expiresAt || Date.now() + 5 * 60 * 1000);
+          setResendCooldown(res.cooldownSeconds ?? 60);
           setVerifyInfo(
-            res.message ||
-              `We sent a 6-digit verification code to ${targetEmail}. Check your inbox and spam folder.`,
+            res.message || 'We’ve sent a 6-digit verification code to your email address.',
           );
-          notify(`Verification code sent to ${targetEmail}`, 'info');
+          notify('We’ve sent a 6-digit verification code to your email address.', 'info');
+        } else {
+          setErrorMsg(
+            res.message ||
+              'Email delivery could not be completed. Please try again shortly.',
+          );
         }
       }
     } catch (err) {
@@ -189,18 +225,92 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
     }
   };
 
+  const handleOtpDigitChange = (index: number, rawValue: string) => {
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    if (!digitsOnly) {
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    if (digitsOnly.length > 1) {
+      // Handle paste or OS autofill into a single box
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        for (let offset = 0; offset < digitsOnly.length && index + offset < 6; offset += 1) {
+          next[index + offset] = digitsOnly[offset];
+        }
+        return next;
+      });
+      const targetIdx = Math.min(5, index + digitsOnly.length);
+      otpInputRefs.current[targetIdx]?.focus();
+      return;
+    }
+
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      next[index] = digitsOnly;
+      return next;
+    });
+    if (index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (otpDigits[index]) {
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        otpInputRefs.current[index - 1]?.focus();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+      }
+      e.preventDefault();
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+      e.preventDefault();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+      e.preventDefault();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    const next = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i += 1) {
+      next[i] = pasted[i];
+    }
+    setOtpDigits(next);
+    const focusIdx = Math.min(5, pasted.length - 1);
+    otpInputRefs.current[focusIdx]?.focus();
+  };
+
   const handleVerifyCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!verifyEmail) return;
+    if (!verifyEmail || !verifySessionId) return;
     setErrorMsg('');
     const cleaned = otpCode.replace(/\D/g, '').slice(0, 6);
     if (cleaned.length !== 6) {
-      setErrorMsg('Enter the 6-digit verification code sent to your email.');
+      setErrorMsg('Please enter all 6 digits of the verification code sent to your email.');
       return;
     }
     setVerifying(true);
     try {
-      const verifiedUser = await verifySignupCode(verifyEmail, cleaned);
+      const verifiedUser = await verifySignupCode(verifyEmail, cleaned, verifySessionId);
       notify(`Email verified! Welcome to ${siteName}, ${verifiedUser.name}`, 'success');
       onSuccess(verifiedUser);
     } catch (err) {
@@ -211,19 +321,35 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
   };
 
   const handleResendCode = async () => {
-    if (!verifyEmail || resending || resendCooldown > 0) return;
+    if (!verifyEmail || !verifySessionId || resending || resendCooldown > 0) return;
     setErrorMsg('');
     setResending(true);
     try {
-      const res = await resendSignupCode(verifyEmail);
-      setResendCooldown(30);
-      setVerifyInfo(res.message || `A new 6-digit verification code was sent to ${verifyEmail}.`);
-      notify(`Fresh verification code sent to ${verifyEmail}`, 'success');
+      const res = await resendSignupCode(verifyEmail, verifySessionId);
+      if (res.mailSent === false) {
+        setResendCooldown(res.cooldownSeconds ?? 10);
+        setErrorMsg(res.error || 'Email delivery failed. Please try again.');
+        return;
+      }
+      setOtpDigits(['', '', '', '', '', '']);
+      setExpiresAt(res.expiresAt || Date.now() + 5 * 60 * 1000);
+      setResendCooldown(res.cooldownSeconds ?? 60);
+      setVerifyInfo(
+        res.message || 'We’ve sent a 6-digit verification code to your email address.',
+      );
+      notify(`A new 6-digit code was sent to ${verifyEmail}`, 'success');
+      window.setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not resend verification code');
     } finally {
       setResending(false);
     }
+  };
+
+  const formatTimer = (totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}:${String(secs).padStart(2, '0')}`;
   };
 
   return (
@@ -262,7 +388,7 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
             {verifyEmail
-              ? `Enter the 6-digit code sent directly to ${verifyEmail}.`
+              ? 'Enter the code below to finish creating your account.'
               : maintenance
                 ? 'Protected Maintenance Mode is enabled. Only our team can sign in right now.'
                 : mode === 'login'
@@ -286,66 +412,103 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
           )}
 
           {verifyEmail ? (
-            <form onSubmit={handleVerifyCode} className="space-y-4">
+            <form onSubmit={handleVerifyCode} className="space-y-5">
               <div className="p-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
                 <Mail className="w-4 h-4 shrink-0 mt-0.5 text-blue-600 dark:text-sky-400" />
-                <div>
-                  <p className="font-semibold">Verification Email Sent</p>
-                  <p className="mt-0.5 opacity-90">{verifyInfo}</p>
+                <div className="min-w-0">
+                  <p className="font-semibold">
+                    {verifyInfo || 'We’ve sent a 6-digit verification code to your email address.'}
+                  </p>
+                  <p className="mt-1 opacity-85 break-all">
+                    Sent to <span className="font-semibold">{verifyEmail}</span>
+                    {expiresAt ? (
+                      <>
+                        {' · '}
+                        <span
+                          className={
+                            expirySecondsLeft <= 60
+                              ? 'font-semibold text-rose-600 dark:text-rose-400'
+                              : 'font-medium'
+                          }
+                        >
+                          {expirySecondsLeft > 0
+                            ? `Expires in ${formatTimer(expirySecondsLeft)}`
+                            : 'Code expired'}
+                        </span>
+                      </>
+                    ) : null}
+                  </p>
                 </div>
               </div>
 
               <div>
-                <label
-                  htmlFor="auth-otp"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                >
-                  6-Digit Verification Code
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2.5 text-center">
+                  Enter 6-Digit Verification Code
                 </label>
-                <input
-                  id="auth-otp"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  required
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="000000"
-                  className="w-full px-4 py-3 text-center text-2xl font-mono font-extrabold tracking-[0.4em] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 tabular-nums"
-                />
+                <div
+                  className="grid grid-cols-6 gap-2 sm:gap-2.5"
+                  role="group"
+                  aria-label="6-digit verification code"
+                >
+                  {otpDigits.map((digit, index) => (
+                    <input
+                      key={index}
+                      ref={(el) => {
+                        otpInputRefs.current[index] = el;
+                      }}
+                      id={index === 0 ? 'auth-otp' : `auth-otp-${index}`}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                      aria-label={`Verification code digit ${index + 1}`}
+                      value={digit}
+                      onChange={(e) => handleOtpDigitChange(index, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                      onPaste={handleOtpPaste}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full h-12 sm:h-14 text-center text-xl sm:text-2xl font-mono font-extrabold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition-colors tabular-nums"
+                    />
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center mt-2">
+                  Check your inbox and spam/junk folder. Codes expire after 5 minutes.
+                </p>
               </div>
 
               <button
                 type="submit"
-                disabled={verifying || otpCode.length !== 6}
+                disabled={verifying || otpCode.length !== 6 || (expiresAt !== null && expirySecondsLeft <= 0)}
                 className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{verifying ? 'Verifying...' : 'Verify & Activate Account'}</span>
+                <span>{verifying ? 'Verifying...' : 'Verify'}</span>
               </button>
 
-              <div className="flex items-center justify-between pt-2 text-xs">
+              <div className="flex items-center justify-between pt-2 text-xs gap-2">
                 <button
                   type="button"
                   disabled={resending || resendCooldown > 0}
                   onClick={() => void handleResendCode()}
-                  className="inline-flex items-center gap-1.5 font-semibold text-blue-600 dark:text-sky-400 hover:underline disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-blue-600 dark:text-sky-400 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
                   <span>
                     {resendCooldown > 0
-                      ? `Resend code (${resendCooldown}s)`
+                      ? `Resend Code (${resendCooldown}s)`
                       : resending
                         ? 'Sending...'
-                        : 'Resend code'}
+                        : 'Resend Code'}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setVerifyEmail(null);
-                    setOtpCode('');
+                    setVerifySessionId('');
+                    setOtpDigits(['', '', '', '', '', '']);
+                    setExpiresAt(null);
+                    setExpirySecondsLeft(0);
                     setErrorMsg('');
                   }}
                   className="font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
@@ -454,10 +617,14 @@ export function AuthView({ initialMode, onBack, onSuccess }: AuthViewProps) {
                   {submitting
                     ? mode === 'login' || maintenance
                       ? 'Signing in...'
-                      : 'Sending verification...'
+                      : otpRequired
+                        ? 'Sending verification code...'
+                        : 'Creating account...'
                     : mode === 'login' || maintenance
                       ? 'Sign In'
-                      : 'Create Account'}
+                      : otpRequired
+                        ? 'Continue'
+                        : 'Create Account'}
                 </button>
               </form>
 

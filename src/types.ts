@@ -315,6 +315,7 @@ export interface PublicUser {
   referredBy?: string;
   referralRewardClaimed?: boolean;
   emailVerified?: boolean;
+  emailVerifiedAt?: string;
   avatarUrl?: string;
   createdAt: string;
   lastLoginAt?: string;
@@ -486,11 +487,16 @@ export interface ReceiptAuditChecks {
   dateTimeRecent: boolean;
   noTampering: boolean;
   uniqueReference: boolean;
+  layoutAuthentic?: boolean;
+  metadataClean?: boolean;
 }
 
 export interface ReceiptAiAudit {
   verdict: 'match' | 'uncertain' | 'mismatch' | 'unavailable';
   confidence: number;
+  qualityScore?: number;
+  forensicFlags?: string[];
+  modelUsed?: string;
   extractedAmount?: number;
   extractedBank?: string;
   extractedAccount?: string;

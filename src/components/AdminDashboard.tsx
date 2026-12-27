@@ -285,6 +285,7 @@ export function AdminDashboard({
   const [loadingUserActivity, setLoadingUserActivity] = useState(false);
   const [userActivityError, setUserActivityError] = useState<string | null>(null);
   const [impersonatingBusy, setImpersonatingBusy] = useState(false);
+  const [reverifyingId, setReverifyingId] = useState<string | null>(null);
   const [userFullActivity, setUserFullActivity] = useState<{
     user: PublicUser;
     stats: {
@@ -3059,17 +3060,32 @@ export function AdminDashboard({
                             {audit && (
                               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span
-                                    className={`font-bold uppercase px-2 py-0.5 rounded text-[11px] ${
-                                      audit.verdict === 'match'
-                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                        : audit.verdict === 'mismatch'
-                                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                                    }`}
-                                  >
-                                    AI Forensic: {audit.verdict} · {audit.confidence}%
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`font-bold uppercase px-2 py-0.5 rounded text-[11px] ${
+                                        audit.verdict === 'match'
+                                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                          : audit.verdict === 'mismatch'
+                                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                      }`}
+                                    >
+                                      AI Forensic: {audit.verdict} · {audit.confidence}%
+                                    </span>
+                                    {typeof audit.qualityScore === 'number' && (
+                                      <span
+                                        className={`font-bold uppercase px-2 py-0.5 rounded text-[11px] tabular-nums ${
+                                          audit.qualityScore === 100
+                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                            : audit.qualityScore >= 70
+                                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                        }`}
+                                      >
+                                        Quality: {audit.qualityScore}%
+                                      </span>
+                                    )}
+                                  </div>
                                   {audit.extractedDateTime && (
                                     <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
                                       Receipt Time: {audit.extractedDateTime}
@@ -3168,6 +3184,12 @@ export function AdminDashboard({
                                         ['Date & Time', checks.dateTimeRecent],
                                         ['Authentic', checks.noTampering],
                                         ['Unique Ref', checks.uniqueReference],
+                                        ...(typeof checks.layoutAuthentic === 'boolean'
+                                          ? ([['Layout', checks.layoutAuthentic]] as [string, boolean][])
+                                          : []),
+                                        ...(typeof checks.metadataClean === 'boolean'
+                                          ? ([['Metadata', checks.metadataClean]] as [string, boolean][])
+                                          : []),
                                       ] as [string, boolean][]
                                     ).map(([label, ok]) => (
                                       <span
@@ -3183,6 +3205,19 @@ export function AdminDashboard({
                                     ))}
                                   </div>
                                 )}
+
+                                {audit.forensicFlags && audit.forensicFlags.length > 0 && (
+                                  <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 space-y-1">
+                                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                                      Forgery / Quality Flags
+                                    </p>
+                                    <ul className="list-disc list-inside text-[11px] text-rose-700 dark:text-rose-200 space-y-0.5">
+                                      {audit.forensicFlags.map((flag, idx) => (
+                                        <li key={idx}>{flag}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -3196,6 +3231,48 @@ export function AdminDashboard({
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 Receipt
+                              </button>
+                            )}
+                            {tx.receiptImage && tx.status === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={reverifyingId === tx.id}
+                                onClick={async () => {
+                                  setReverifyingId(tx.id);
+                                  try {
+                                    const res = await apiFetch<{
+                                      transaction: WalletTransaction;
+                                      autoVerified: boolean;
+                                      autoRejected: boolean;
+                                    }>(`/api/admin/transactions/${tx.id}/reverify`, {
+                                      method: 'POST',
+                                    });
+                                    if (res.autoVerified) {
+                                      notify('Re-verified 100% — deposit approved & credited!', 'success');
+                                    } else if (res.autoRejected) {
+                                      notify('Re-verify flagged forged/mismatch receipt and rejected.', 'info');
+                                    } else {
+                                      notify(
+                                        `Re-verification complete: ${res.transaction.aiAudit?.verdict || 'updated'} (${res.transaction.aiAudit?.qualityScore ?? 0}% quality).`,
+                                        'info',
+                                      );
+                                    }
+                                    await loadAdmin();
+                                  } catch (err) {
+                                    notify(
+                                      err instanceof Error ? err.message : 'Re-verify failed',
+                                      'error',
+                                    );
+                                  } finally {
+                                    setReverifyingId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/40 rounded-xl cursor-pointer disabled:opacity-50"
+                              >
+                                <RefreshCw
+                                  className={`w-3.5 h-3.5 ${reverifyingId === tx.id ? 'animate-spin' : ''}`}
+                                />
+                                {reverifyingId === tx.id ? 'Checking...' : 'Re-verify'}
                               </button>
                             )}
                             {tx.status !== 'verified' && (
