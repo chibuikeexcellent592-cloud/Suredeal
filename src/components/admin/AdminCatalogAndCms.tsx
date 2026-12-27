@@ -125,7 +125,7 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
   const [mktStock, setMktStock] = useState(25);
   const [mktSpec, setMktSpec] = useState('');
   const [mktDescription, setMktDescription] = useState('');
-  const [mktBuyWarning, setMktBuyWarning] = useState(data.settings.defaultBuyWarning || '');
+  const [mktBuyWarning, setMktBuyWarning] = useState('');
   const [mktBuyWarningLevel, setMktBuyWarningLevel] = useState<'serious' | 'info'>(
     data.settings.defaultBuyWarningLevel || 'serious',
   );
@@ -678,7 +678,7 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
                 rows={2}
                 value={mktBuyWarning}
                 onChange={(e) => setMktBuyWarning(e.target.value)}
-                placeholder="Custom Buy Page Warning (shown in alert box before checkout)"
+                placeholder="Optional buy page warning (leave blank to hide warning on buy page)"
                 className="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20"
               />
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1625,7 +1625,7 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
                 onChange={(e) =>
                   setEditingListing({ ...editingListing, buyWarning: e.target.value })
                 }
-                placeholder="Write the exact warning buyers must read before purchasing this item..."
+                placeholder="Optional warning — leave blank to hide warning on the buy page"
                 className="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20"
               />
             </div>
@@ -3763,7 +3763,7 @@ export function AdminCatalogPanel({ data, onRefresh }: CatalogProps) {
               onChange={(e) =>
                 setEditingSecProduct({ ...editingSecProduct, buyWarning: e.target.value })
               }
-              placeholder="Buy Warning"
+              placeholder="Optional buy warning (leave blank to hide)"
               className="w-full px-3 py-2 text-xs rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20"
             />
             <div className="flex items-center justify-between text-xs">

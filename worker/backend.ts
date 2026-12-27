@@ -1974,7 +1974,7 @@ export class SureDealStoreDO {
             price: itemPrice,
             deliveredCredential,
             deliveryType: listing.deliveryType,
-            buyWarningShown: listing.buyWarning || db.settings.defaultBuyWarning,
+            buyWarningShown: (listing.buyWarning || '').trim(),
             buyWarningLevel:
               listing.buyWarningLevel || db.settings.defaultBuyWarningLevel || 'serious',
             createdAt: now,
@@ -2122,8 +2122,7 @@ export class SureDealStoreDO {
             price: itemPrice,
             deliveredCredential: buildCredentialFromTemplateWeb(product.credentialTemplate),
             deliveryType: 'Vault Delivery',
-            buyWarningShown:
-              product.buyWarning || section.defaultBuyWarning || db.settings.defaultBuyWarning,
+            buyWarningShown: (product.buyWarning || '').trim(),
             buyWarningLevel:
               product.buyWarningLevel ||
               section.defaultBuyWarningLevel ||
@@ -5005,7 +5004,7 @@ export class SureDealStoreDO {
             popularTag: String(body.popularTag || resolvedCategory).trim(),
             shortSpec: String(body.shortSpec || 'Instant digital delivery').trim(),
             description: String(body.description || '').trim(),
-            buyWarning: String(body.buyWarning || db.settings.defaultBuyWarning).trim(),
+            buyWarning: String(body.buyWarning ?? '').trim(),
             buyWarningLevel: body.buyWarningLevel === 'info' ? 'info' : 'serious',
             features: features.length
               ? features
@@ -5089,7 +5088,8 @@ export class SureDealStoreDO {
             popularTag: typeof body.popularTag === 'string' ? body.popularTag : item.popularTag,
             shortSpec: typeof body.shortSpec === 'string' ? body.shortSpec : item.shortSpec,
             description: typeof body.description === 'string' ? body.description : item.description,
-            buyWarning: typeof body.buyWarning === 'string' ? body.buyWarning : item.buyWarning,
+            buyWarning:
+              typeof body.buyWarning === 'string' ? body.buyWarning.trim() : item.buyWarning,
             buyWarningLevel:
               body.buyWarningLevel === 'info' || body.buyWarningLevel === 'serious'
                 ? body.buyWarningLevel
@@ -5187,7 +5187,7 @@ export class SureDealStoreDO {
               title: String(p.title || 'Section Product').trim(),
               shortSpec: String(p.shortSpec || 'Instant access').trim(),
               description: String(p.description || '').trim(),
-              buyWarning: String(p.buyWarning || db.settings.defaultBuyWarning).trim(),
+              buyWarning: String(p.buyWarning ?? '').trim(),
               buyWarningLevel: p.buyWarningLevel === 'info' ? 'info' : 'serious',
               price: Math.max(50, Number(p.price || 1500)),
               stock: Math.max(0, Number(p.stock || 20)),
@@ -5254,9 +5254,7 @@ export class SureDealStoreDO {
             title: String(body.title || 'Section Product').trim(),
             shortSpec: String(body.shortSpec || 'Instant access').trim(),
             description: String(body.description || '').trim(),
-            buyWarning: String(
-              body.buyWarning || section.defaultBuyWarning || db.settings.defaultBuyWarning,
-            ).trim(),
+            buyWarning: String(body.buyWarning ?? '').trim(),
             buyWarningLevel:
               body.buyWarningLevel === 'info' || body.buyWarningLevel === 'serious'
                 ? body.buyWarningLevel

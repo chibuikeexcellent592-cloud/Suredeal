@@ -1627,7 +1627,7 @@ export function createApiApp(): express.Express {
         price: itemPrice,
         deliveredCredential,
         deliveryType: listing.deliveryType,
-        buyWarningShown: listing.buyWarning || store.db.settings.defaultBuyWarning,
+        buyWarningShown: (listing.buyWarning || '').trim(),
         buyWarningLevel:
           listing.buyWarningLevel || store.db.settings.defaultBuyWarningLevel || 'serious',
         createdAt: now,
@@ -1782,8 +1782,7 @@ export function createApiApp(): express.Express {
         price: itemPrice,
         deliveredCredential: buildCredentialFromTemplate(product.credentialTemplate),
         deliveryType: 'Vault Delivery',
-        buyWarningShown:
-          product.buyWarning || section.defaultBuyWarning || store.db.settings.defaultBuyWarning,
+        buyWarningShown: (product.buyWarning || '').trim(),
         buyWarningLevel:
           product.buyWarningLevel ||
           section.defaultBuyWarningLevel ||
@@ -4456,7 +4455,7 @@ export function createApiApp(): express.Express {
       popularTag: String(req.body?.popularTag || resolvedCategory).trim(),
       shortSpec: String(req.body?.shortSpec || 'Instant digital delivery').trim(),
       description: String(req.body?.description || '').trim(),
-      buyWarning: String(req.body?.buyWarning || store.db.settings.defaultBuyWarning).trim(),
+      buyWarning: String(req.body?.buyWarning ?? '').trim(),
       buyWarningLevel: req.body?.buyWarningLevel === 'info' ? 'info' : 'serious',
       features: features.length ? features : ['Instant Vault Key Delivery', 'Verified Quality'],
       price: Math.max(100, Number(req.body?.price || 2500)),
@@ -4534,7 +4533,10 @@ export function createApiApp(): express.Express {
       popularTag: req.body?.popularTag ?? item.popularTag,
       shortSpec: req.body?.shortSpec ?? item.shortSpec,
       description: req.body?.description ?? item.description,
-      buyWarning: req.body?.buyWarning ?? item.buyWarning,
+      buyWarning:
+        typeof req.body?.buyWarning === 'string'
+          ? req.body.buyWarning.trim()
+          : item.buyWarning,
       buyWarningLevel:
         req.body?.buyWarningLevel === 'info' || req.body?.buyWarningLevel === 'serious'
           ? req.body.buyWarningLevel
@@ -4606,7 +4608,7 @@ export function createApiApp(): express.Express {
         title: String(p.title || 'Section Product').trim(),
         shortSpec: String(p.shortSpec || 'Instant access').trim(),
         description: String(p.description || '').trim(),
-        buyWarning: String(p.buyWarning || store.db.settings.defaultBuyWarning).trim(),
+        buyWarning: String(p.buyWarning ?? '').trim(),
         buyWarningLevel: p.buyWarningLevel === 'info' ? 'info' : 'serious',
         price: Math.max(50, Number(p.price || 1500)),
         stock: Math.max(0, Number(p.stock || 20)),
@@ -4669,9 +4671,7 @@ export function createApiApp(): express.Express {
       title: String(req.body?.title || 'Section Product').trim(),
       shortSpec: String(req.body?.shortSpec || 'Instant access').trim(),
       description: String(req.body?.description || '').trim(),
-      buyWarning: String(
-        req.body?.buyWarning || section.defaultBuyWarning || store.db.settings.defaultBuyWarning,
-      ).trim(),
+      buyWarning: String(req.body?.buyWarning ?? '').trim(),
       buyWarningLevel:
         req.body?.buyWarningLevel === 'info' || req.body?.buyWarningLevel === 'serious'
           ? req.body.buyWarningLevel

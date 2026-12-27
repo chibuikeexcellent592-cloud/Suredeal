@@ -177,7 +177,6 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const [categories, setCategories] = useState<MarketplaceCategory[]>([]);
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
   const [vault, setVault] = useState<VaultItem[]>([]);
-  const [defaultBuyWarning, setDefaultBuyWarning] = useState('');
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedChip, setSelectedChip] = useState<string>('All');
@@ -202,13 +201,10 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
       setCategories(res.categories);
       setListings(res.listings);
       setVault(res.vault);
-      setDefaultBuyWarning(
-        res.defaultBuyWarning || catalog?.settings?.defaultBuyWarning || '',
-      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load marketplace', 'error');
     }
-  }, [notify, catalog?.settings?.defaultBuyWarning]);
+  }, [notify]);
 
   useEffect(() => {
     void loadData();
@@ -349,10 +345,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
     inStockOnly ||
     sortOrder !== 'featured';
 
-  const activeBuyWarning =
-    checkoutItem?.buyWarning ||
-    defaultBuyWarning ||
-    'Verify proxy format and platform rules before deployment. Credentials are delivered once.';
+  const activeBuyWarning = (checkoutItem?.buyWarning || '').trim();
   const activeWarningLevel =
     checkoutItem?.buyWarningLevel || catalog?.settings?.defaultBuyWarningLevel || 'serious';
 
@@ -475,42 +468,44 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                   </div>
                 )}
 
-                {/* Admin-Authored Buy Page Warning Box */}
-                <div
-                  className={`p-4 sm:p-5 rounded-2xl border space-y-1.5 ${
-                    activeWarningLevel === 'info'
-                      ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800'
-                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
-                  }`}
-                >
+                {/* Admin-Authored Buy Page Warning Box (hidden when blank) */}
+                {activeBuyWarning && (
                   <div
-                    className={`flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider ${
+                    className={`p-4 sm:p-5 rounded-2xl border space-y-1.5 ${
                       activeWarningLevel === 'info'
-                        ? 'text-sky-800 dark:text-sky-300'
-                        : 'text-amber-800 dark:text-amber-300'
+                        ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-800'
+                        : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
                     }`}
                   >
-                    {activeWarningLevel === 'info' ? (
-                      <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                    ) : (
-                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    )}
-                    <span>
-                      {activeWarningLevel === 'info'
-                        ? 'Buyer Guide & Info'
-                        : 'Important Buyer Warning'}
-                    </span>
+                    <div
+                      className={`flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider ${
+                        activeWarningLevel === 'info'
+                          ? 'text-sky-800 dark:text-sky-300'
+                          : 'text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {activeWarningLevel === 'info' ? (
+                        <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      )}
+                      <span>
+                        {activeWarningLevel === 'info'
+                          ? 'Buyer Guide & Info'
+                          : 'Important Buyer Warning'}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line ${
+                        activeWarningLevel === 'info'
+                          ? 'text-sky-900 dark:text-sky-100'
+                          : 'text-amber-900 dark:text-amber-100'
+                      }`}
+                    >
+                      {activeBuyWarning}
+                    </p>
                   </div>
-                  <p
-                    className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line ${
-                      activeWarningLevel === 'info'
-                        ? 'text-sky-900 dark:text-sky-100'
-                        : 'text-amber-900 dark:text-amber-100'
-                    }`}
-                  >
-                    {activeBuyWarning}
-                  </p>
-                </div>
+                )}
 
                 {/* Refund Guarantee — Non-Delivery Protection */}
                 <div className="p-4 sm:p-5 rounded-2xl border bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 space-y-1.5">
@@ -1133,7 +1128,6 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
   const { catalog, updateLocalBalance, notify, openLegal } = useApp();
   const siteName = catalog?.settings?.siteName || 'SureDeal Store';
   const symbol = catalog?.settings?.currencySymbol || '₦';
-  const defaultBuyWarning = catalog?.settings?.defaultBuyWarning || '';
   const [section, setSection] = useState<CustomSection | null>(null);
   const [loading, setLoading] = useState(true);
   const [buyingId, setBuyingId] = useState<string | null>(null);
@@ -1210,8 +1204,7 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
       section.defaultBuyWarningLevel ||
       catalog?.settings?.defaultBuyWarningLevel ||
       'serious';
-    const warningText =
-      selectedProd.buyWarning || section.defaultBuyWarning || defaultBuyWarning;
+    const warningText = (selectedProd.buyWarning || '').trim();
 
     return (
       <div className="space-y-6 pb-8">

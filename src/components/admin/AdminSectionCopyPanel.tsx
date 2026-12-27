@@ -132,9 +132,7 @@ function buildCopyState(s: PlatformSettings): CopyFormState {
     marketplaceTitle: str(s.marketplaceTitle, SECTION_COPY_DEFAULTS.marketplaceTitle),
     marketplaceSubtitle: str(s.marketplaceSubtitle, SECTION_COPY_DEFAULTS.marketplaceSubtitle),
     marketplacePausedText: str(s.marketplacePausedText, SECTION_COPY_DEFAULTS.marketplacePausedText),
-    defaultBuyWarning:
-      s.defaultBuyWarning ||
-      'Verify proxy format and platform rules before deployment. Credentials are delivered once.',
+    defaultBuyWarning: s.defaultBuyWarning || '',
     defaultBuyWarningLevel: s.defaultBuyWarningLevel ?? 'serious',
 
     smsTitle: str(s.smsTitle, SECTION_COPY_DEFAULTS.smsTitle),

@@ -155,8 +155,7 @@ export function createInitialDatabaseState(
       bankName: 'MONIEPOINT',
       bankAccountNumber: '7031537390',
       bankAccountName: 'UCHECHI BLESSING OJI',
-      defaultBuyWarning:
-        'Important Notice: Verify your target details before confirming. Digital keys, proxies, and accounts delivered to your Vault cannot be refunded once revealed.',
+      defaultBuyWarning: '',
       defaultBuyWarningLevel: 'serious',
       heroKicker: "Africa's all-in-one marketplace for digital growth",
       heroHeadline: 'All-in-One Digital Tools & Growth Services in Africa',
@@ -818,7 +817,7 @@ export function mergeParsedDatabaseState(
     visitorStats: parsed.visitorStats ?? defaults.visitorStats,
     marketplaceListings: (parsed.marketplaceListings ?? defaults.marketplaceListings).map((l) => ({
       ...l,
-      buyWarning: l.buyWarning ?? defaults.settings.defaultBuyWarning,
+      buyWarning: l.buyWarning ?? '',
     })),
   };
 }
