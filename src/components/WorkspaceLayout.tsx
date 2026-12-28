@@ -17,6 +17,7 @@ import {
   Phone,
   Plus,
   Receipt,
+  Search,
   Send,
   Settings,
   ShieldCheck,
@@ -35,6 +36,7 @@ import { BrandNameText } from './BrandNameText';
 import { CompactFooter } from './CompactFooter';
 import { PinnedMarquee } from './PinnedMarquee';
 import { SeasonalRibbon } from './SeasonalEffects';
+import { SectionPinnedBanner } from './SectionPinnedBanner';
 import { SiteFooter } from './SiteFooter';
 import { UserAvatar } from './UserAvatar';
 import { WelcomeAnnouncementModal } from './WelcomeAnnouncementModal';
@@ -68,8 +70,11 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
   );
   const [unreadCount, setUnreadCount] = useState(0);
   const [ordersCount, setOrdersCount] = useState(0);
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [quickJumpQuery, setQuickJumpQuery] = useState('');
 
   const settings = catalog?.settings;
+  const versionLabel = settings?.versionLabel?.trim() || 'v2.0';
   const siteName = settings?.siteName || 'SureDeal Store';
   const siteTagline = settings?.siteTagline || 'Digital solutions for every market';
   const symbol = settings?.currencySymbol || '₦';
@@ -125,6 +130,20 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [profileDrawerOpen]);
+
+  useEffect(() => {
+    const onCmdK = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickJumpOpen((v) => !v);
+        setQuickJumpQuery('');
+      } else if (e.key === 'Escape' && quickJumpOpen) {
+        setQuickJumpOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onCmdK);
+    return () => window.removeEventListener('keydown', onCmdK);
+  }, [quickJumpOpen]);
 
   const userLevel = Math.max(1, Math.floor(ordersCount / 10) + 1);
   const levelProgressPct = Number(
@@ -525,9 +544,14 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
                   className="lg:hidden shrink-0"
                 />
                 <div className="min-w-0">
-                  <p className="font-display text-[15px] sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
-                    <BrandNameText settings={settings} />
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="font-display text-[15px] sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                      <BrandNameText settings={settings} />
+                    </p>
+                    <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-800/60 text-blue-600 dark:text-sky-400 text-[9px] font-extrabold tracking-wide shrink-0">
+                      {versionLabel}
+                    </span>
+                  </div>
                   <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
                     {siteTagline}
                   </p>
@@ -536,6 +560,24 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* v2.0 Quick Jump Search (Ctrl+K) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickJumpOpen(true);
+                  setQuickJumpQuery('');
+                }}
+                className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 flex items-center gap-1.5 cursor-pointer transition-colors"
+                aria-label="Quick search sections"
+                title="Quick Jump (Ctrl+K)"
+              >
+                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span className="hidden md:inline text-xs font-medium">Jump...</span>
+                <kbd className="hidden md:inline px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-400">
+                  ⌘K
+                </kbd>
+              </button>
+
               {/* Notification Bell with red dot */}
               <button
                 type="button"
@@ -579,6 +621,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
             key={activeTab}
             className="animate-view-enter flex-1 p-3.5 sm:p-6 lg:p-8 pb-8 sm:pb-10 max-w-7xl w-full mx-auto space-y-5"
           >
+            <SectionPinnedBanner sectionKey={activeTab} onNavigate={selectTab} />
             {activeTab === 'overview' && <PinnedMarquee />}
             {activeTab === 'overview' && <OverviewPanel onNavigate={selectTab} />}
             {activeTab === 'orders' && <OrdersPanel onNavigate={selectTab} />}
@@ -741,6 +784,87 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
       )}
 
       <WelcomeAnnouncementModal />
+
+      {/* v2.0 User Quick Jump Palette (Ctrl+K) */}
+      {quickJumpOpen && (() => {
+        const allItems = [...marketplaceNav, ...historyNav];
+        const q = quickJumpQuery.trim().toLowerCase();
+        const matches = allItems.filter(
+          (item) =>
+            !q ||
+            item.label.toLowerCase().includes(q) ||
+            item.id.toLowerCase().includes(q),
+        );
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-start justify-center p-4 pt-20 sm:pt-28"
+            onClick={() => setQuickJumpOpen(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+                <Search className="w-4 h-4 text-blue-600 shrink-0" />
+                <input
+                  autoFocus
+                  value={quickJumpQuery}
+                  onChange={(e) => setQuickJumpQuery(e.target.value)}
+                  placeholder="Jump to any section (Marketplace, Wallet, Orders...)"
+                  className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setQuickJumpOpen(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  aria-label="Close quick jump"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+                {matches.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-6">No matching sections.</p>
+                ) : (
+                  matches.map((item) => {
+                    const ItemIcon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          selectTab(item.id);
+                          setQuickJumpOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <ItemIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badgeTag && (
+                          <span
+                            className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                              active ? 'bg-white/25 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400'
+                            }`}
+                          >
+                            {item.badgeTag}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

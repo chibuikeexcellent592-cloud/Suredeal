@@ -32,6 +32,7 @@ import {
   Package,
   PauseCircle,
   Pencil,
+  Pin,
   PlayCircle,
   Plus,
   Receipt,
@@ -95,6 +96,8 @@ import {
 } from './admin/AdminPowerSuitePanel';
 import { AdminSectionCopyPanel } from './admin/AdminSectionCopyPanel';
 import { AdminAiSectionStudio } from './admin/AdminAiSectionStudio';
+import { AdminPinnedInfoPanel } from './admin/AdminPinnedInfoPanel';
+import { downloadCsvFile } from '../lib/csvExport';
 import { SEASONAL_PRESETS, type SeasonalThemeId } from './SeasonalEffects';
 
 interface FullAdminOverview extends AdminOverviewPayload {
@@ -978,6 +981,14 @@ export function AdminDashboard({
     { id: 'users', label: `Users (${data.users.length})`, icon: Users },
     { id: 'catalog', label: 'Products', icon: Package, badge: lowStockItems.length },
     { id: 'ai_sections', label: 'AI Section Studio', icon: Wand2 },
+    {
+      id: 'pinned_info',
+      label: 'Pinned Section Info',
+      icon: Pin,
+      badge: Object.values(data.settings.sectionPinnedInfos || {}).filter(
+        (p) => p?.enabled && (p.title || p.message),
+      ).length,
+    },
     { id: 'cms', label: 'Landing Studio', icon: Sparkles },
     { id: 'copy', label: 'Wallet & Sections Copy', icon: FileText },
     { id: 'promos', label: `Promo Codes (${data.promoCodes.length})`, icon: Tag },
@@ -1430,40 +1441,97 @@ export function AdminDashboard({
               data.metrics.pendingBoostingCount +
               data.metrics.openTickets;
 
+            const activePinsTotal = Object.values(data.settings.sectionPinnedInfos || {}).filter(
+              (p) => p?.enabled && (p.title || p.message),
+            ).length;
+            const versionTag = data.settings.versionLabel || 'v2.0';
+            const depositTxs = data.transactions.filter((t) => t.type === 'deposit');
+            const approvedDepositsCount = depositTxs.filter(
+              (t) => t.status === 'verified' || t.status === 'completed',
+            ).length;
+            const depositApprovalPct =
+              depositTxs.length > 0
+                ? Math.round((approvedDepositsCount / depositTxs.length) * 100)
+                : 100;
+
+            const daysList: { key: string; label: string; deposits: number; orders: number }[] = [];
+            for (let i = 6; i >= 0; i--) {
+              const d = new Date();
+              d.setHours(0, 0, 0, 0);
+              d.setDate(d.getDate() - i);
+              const isoDay = d.toISOString().slice(0, 10);
+              const shortLabel = d.toLocaleDateString('en-US', { weekday: 'short' });
+              const dayDeposits = data.transactions.filter(
+                (t) => t.type === 'deposit' && (t.createdAt || '').slice(0, 10) === isoDay,
+              ).length;
+              const daySms = data.smsOrders.filter(
+                (s) => (s.createdAt || '').slice(0, 10) === isoDay,
+              ).length;
+              const dayBoost = data.boostingOrders.filter(
+                (b) => (b.createdAt || '').slice(0, 10) === isoDay,
+              ).length;
+              const dayVault = (data.vaultItems || []).filter(
+                (v) => (v.createdAt || '').slice(0, 10) === isoDay,
+              ).length;
+              daysList.push({
+                key: isoDay,
+                label: shortLabel,
+                deposits: dayDeposits,
+                orders: daySms + dayBoost + dayVault,
+              });
+            }
+            const maxDayTotal = Math.max(
+              1,
+              ...daysList.map((d) => d.deposits + d.orders),
+            );
+
             return (
             <div className="space-y-6">
               {/* Executive Operations HUD + Live Season Quick-Switcher */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-white p-5 sm:p-6 space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1.5">
-                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-600/20 border border-blue-500/30 text-[11px] font-bold uppercase tracking-wider text-blue-300">
-                      <Crown className="w-3.5 h-3.5 text-amber-400" />
-                      Overwatch Master Command HUD
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-600/20 border border-blue-500/30 text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                        <Crown className="w-3.5 h-3.5 text-amber-400" />
+                        Overwatch Master Command HUD
+                      </div>
+                      <span className="inline-flex items-center px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                        {versionTag}
+                      </span>
                     </div>
                     <h2 className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white">
                       {siteName} Operations &amp; Seasonal Control Center
                     </h2>
                     <p className="text-xs text-slate-300 max-w-2xl">
-                      Real-time store telemetry, instant seasonal celebration switching, and 1-click readiness checks across wallet, SMS numbers, and AI verification.
+                      Real-time store telemetry, pinned section notices, AI section building, seasonal switching, and 1-click exports across wallet, SMS numbers, and AI verification.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => selectTab('pinned_info')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-extrabold text-slate-950 shadow-sm cursor-pointer"
+                    >
+                      <Pin className="w-3.5 h-3.5" />
+                      Pin Info ({activePinsTotal})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectTab('ai_sections')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white cursor-pointer"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      AI Studio
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => selectTab('power_suite')}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-extrabold text-slate-950 shadow-sm cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      Power Suite (100+ Tools)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectTab('live')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer"
-                    >
-                      <Activity className="w-3.5 h-3.5 text-cyan-400" />
-                      Live Monitor Pro
+                      Power Suite
                     </button>
                     <button
                       type="button"
@@ -1471,7 +1539,7 @@ export function AdminDashboard({
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white cursor-pointer"
                     >
                       <Smartphone className="w-3.5 h-3.5" />
-                      SMS Numbers ({readyPoolCount} ready)
+                      SMS ({readyPoolCount})
                     </button>
                   </div>
                 </div>
@@ -1620,6 +1688,139 @@ export function AdminDashboard({
                       />
                       {readyPoolCount} Ready · {waitingSmsCount} Waiting
                     </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* v2.0 7-Day Activity Analytics & One-Click Safe CSV Exports */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                        7-Day Store Activity Pulse
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Live daily deposits vs completed orders across SMS, Boosting &amp; Marketplace
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-blue-600" /> Orders
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Deposits
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
+                    {daysList.map((day) => {
+                      const total = day.deposits + day.orders;
+                      const ordersPct = Math.round((day.orders / maxDayTotal) * 100);
+                      const depPct = Math.round((day.deposits / maxDayTotal) * 100);
+                      return (
+                        <div key={day.key} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                          <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                            {total}
+                          </span>
+                          <div className="w-full max-w-[36px] flex flex-col justify-end gap-0.5 h-20 bg-slate-100/80 dark:bg-slate-800/70 rounded-lg overflow-hidden p-0.5">
+                            {day.deposits > 0 && (
+                              <div
+                                className="w-full rounded-sm bg-emerald-500 transition-all"
+                                style={{ height: `${Math.max(10, depPct)}%` }}
+                                title={`${day.deposits} deposit(s)`}
+                              />
+                            )}
+                            {day.orders > 0 && (
+                              <div
+                                className="w-full rounded-sm bg-blue-600 transition-all"
+                                style={{ height: `${Math.max(10, ordersPct)}%` }}
+                                title={`${day.orders} order(s)`}
+                              />
+                            )}
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                            {day.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <h3 className="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                      {versionTag} Quick Ops &amp; Exports
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2.5 text-center">
+                      <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                          Deposit Rate
+                        </p>
+                        <p className="font-display text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          {depositApprovalPct}%
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-blue-700 dark:text-blue-300">
+                          Custom Sections
+                        </p>
+                        <p className="font-display text-lg font-extrabold text-blue-700 dark:text-blue-300 tabular-nums">
+                          {data.customSections.length}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadCsvFile(
+                          `suredeal-users-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['ID', 'Name', 'Email', 'Role', 'Status', 'Balance', 'Verified', 'Created'],
+                          data.users.map((u) => [
+                            u.id,
+                            u.name,
+                            u.email,
+                            u.role,
+                            u.status,
+                            u.balance,
+                            u.emailVerified === false ? 'No' : 'Yes',
+                            u.createdAt,
+                          ]),
+                        );
+                        notify('Users CSV exported', 'success');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-blue-400 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-blue-600" />
+                      Export Users CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadCsvFile(
+                          `suredeal-transactions-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['ID', 'User', 'Type', 'Amount', 'Status', 'Description', 'Created'],
+                          data.transactions.map((t) => [
+                            t.id,
+                            t.userEmail || t.userId,
+                            t.type,
+                            t.amount,
+                            t.status,
+                            t.description || '',
+                            t.createdAt,
+                          ]),
+                        );
+                        notify('Transactions CSV exported', 'success');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-blue-400 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-emerald-600" />
+                      Export Transactions CSV
+                    </button>
                   </div>
                 </div>
               </div>
@@ -4986,6 +5187,9 @@ export function AdminDashboard({
 
           {/* AI SECTION STUDIO */}
           {tab === 'ai_sections' && <AdminAiSectionStudio data={data} onRefresh={loadAdmin} />}
+
+          {/* PINNED SECTION INFO & v2.0 RELEASE */}
+          {tab === 'pinned_info' && <AdminPinnedInfoPanel data={data} onRefresh={loadAdmin} />}
 
           {/* WALLET & SECTIONS COPY */}
           {tab === 'copy' && (

@@ -17,6 +17,10 @@ import {
   sanitizeLayoutStyle,
   sanitizeSectionIcon,
 } from '../shared/aiSectionBuilder.ts';
+import {
+  sanitizeChangelogItems,
+  sanitizePinnedInfos,
+} from '../shared/sectionPins.ts';
 import { sendTransactionalEmail, sendVerificationCodeEmail } from './mailer.ts';
 import { dispatchAdminPhoneAlert } from './notify.ts';
 import {
@@ -231,6 +235,7 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'catalog',
   'cms',
   'ai_sections',
+  'pinned_info',
   'copy',
   'promos',
   'notifications',
@@ -5429,7 +5434,7 @@ export function createApiApp(): express.Express {
   });
 
   // --- ADMIN PLATFORM SETTINGS (GOD-MODE GLOBAL EDITOR) ---
-  app.patch('/api/admin/settings', requireAuth, requireAdminScope('settings', 'cms', 'copy', 'revenue', 'catalog', 'sms_numbers', 'support', 'power_suite'), (req: AuthedRequest, res) => {
+  app.patch('/api/admin/settings', requireAuth, requireAdminScope('settings', 'cms', 'copy', 'pinned_info', 'revenue', 'catalog', 'sms_numbers', 'support', 'power_suite'), (req: AuthedRequest, res) => {
     const s = store.db.settings;
     const body = (req.body || {}) as Record<string, unknown>;
     const caller = req.currentUser!;
@@ -5501,7 +5506,14 @@ export function createApiApp(): express.Express {
           'defaultBuyWarning',
           'defaultBuyWarningLevel',
         ]),
-        copy: new Set(copyAllowedKeys),
+        copy: new Set([...copyAllowedKeys, 'sectionPinnedInfos']),
+        pinned_info: new Set([
+          'sectionPinnedInfos',
+          'versionLabel',
+          'v2ChangelogEnabled',
+          'v2ChangelogTitle',
+          'v2ChangelogItems',
+        ]),
         sms_numbers: new Set([
           'smsPrimeLabel',
           'smsAlternateLabel',
@@ -5595,6 +5607,11 @@ export function createApiApp(): express.Express {
           'communityChannelSubtitle',
           'communityChannelUrl',
           'communityChannelCta',
+          'sectionPinnedInfos',
+          'versionLabel',
+          'v2ChangelogEnabled',
+          'v2ChangelogTitle',
+          'v2ChangelogItems',
         ]),
         power_suite: new Set([
           'minimumDeposit',
@@ -6102,6 +6119,26 @@ export function createApiApp(): express.Express {
         }
       }
       s.sectionLabels = nextLabels;
+    }
+    if (
+      body.sectionPinnedInfos &&
+      typeof body.sectionPinnedInfos === 'object' &&
+      !Array.isArray(body.sectionPinnedInfos)
+    ) {
+      s.sectionPinnedInfos = sanitizePinnedInfos(body.sectionPinnedInfos);
+    }
+    if (typeof body.versionLabel === 'string') {
+      const cleanVer = body.versionLabel.trim().slice(0, 16);
+      s.versionLabel = cleanVer || 'v2.0';
+    }
+    if (typeof body.v2ChangelogEnabled === 'boolean') {
+      s.v2ChangelogEnabled = body.v2ChangelogEnabled;
+    }
+    if (typeof body.v2ChangelogTitle === 'string') {
+      s.v2ChangelogTitle = body.v2ChangelogTitle.trim().slice(0, 80);
+    }
+    if (Array.isArray(body.v2ChangelogItems)) {
+      s.v2ChangelogItems = sanitizeChangelogItems(body.v2ChangelogItems);
     }
     if (typeof body.welcomeModalEnabled === 'boolean') {
       s.welcomeModalEnabled = body.welcomeModalEnabled;

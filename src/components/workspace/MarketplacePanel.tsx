@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpDown,
+  Bookmark,
   Check,
   ChevronRight,
   Copy,
@@ -12,6 +13,7 @@ import {
   Minus,
   Plus,
   Search,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -170,9 +172,10 @@ function ProductInlineLogo({
 }
 
 export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
-  const { catalog, updateLocalBalance, notify, openLegal } = useApp();
+  const { user, catalog, updateLocalBalance, notify, openLegal } = useApp();
   const siteName = catalog?.settings?.siteName || 'SureDeal Store';
   const symbol = catalog?.settings?.currencySymbol || '₦';
+  const savedStorageKey = `suredeal_saved_${user?.id || 'guest'}`;
 
   const [tab, setTab] = useState<'store' | 'vault'>('store');
   const [categories, setCategories] = useState<MarketplaceCategory[]>([]);
@@ -184,6 +187,30 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<'featured' | 'price_asc' | 'price_desc' | 'name_asc'>('featured');
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(savedStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const toggleSaved = (id: string) => {
+    setSavedIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem(savedStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      notify(exists ? 'Removed from Saved items' : 'Saved for later!', 'info');
+      return next;
+    });
+  };
 
   // Checkout / Buy Modal State
   const [checkoutItem, setCheckoutItem] = useState<MarketplaceListing | null>(null);
@@ -260,6 +287,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
     const q = search.trim().toLowerCase();
     const list = listings.filter((item) => {
       if (inStockOnly && item.stock <= 0) return false;
+      if (savedOnly && !savedIds.includes(item.id)) return false;
       const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
       const matchesChip =
         selectedChip === 'All' ||
@@ -285,7 +313,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
       return [...list].sort((a, b) => a.title.localeCompare(b.title));
     }
     return list;
-  }, [listings, selectedCategory, selectedChip, search, sortOrder, inStockOnly]);
+  }, [listings, selectedCategory, selectedChip, search, sortOrder, inStockOnly, savedOnly, savedIds]);
 
   // Group filtered listings by category matching reference IMG_5841
   const groupedSections = useMemo(() => {
@@ -344,6 +372,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
     selectedCategory !== 'All' ||
     selectedChip !== 'All' ||
     inStockOnly ||
+    savedOnly ||
     sortOrder !== 'featured';
 
   const activeBuyWarning = (checkoutItem?.buyWarning || '').trim();
@@ -376,6 +405,36 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
               {checkoutItem.title}
             </span>
           </p>
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={() => toggleSaved(checkoutItem.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                savedIds.includes(checkoutItem.id)
+                  ? 'bg-blue-600 border-blue-600 text-white'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-400'
+              }`}
+            >
+              <Bookmark
+                className="w-3.5 h-3.5"
+                fill={savedIds.includes(checkoutItem.id) ? 'currentColor' : 'none'}
+              />
+              {savedIds.includes(checkoutItem.id) ? 'Saved' : 'Save'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void copyText(
+                  `${checkoutItem.title} — ${formatNaira(flash.finalAmount, symbol)} on ${siteName}\n${checkoutItem.shortSpec}`,
+                );
+                notify('Product summary copied to clipboard!', 'success');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-400 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              Share
+            </button>
+          </div>
         </div>
 
         {marketplacePaused && (
@@ -816,6 +875,19 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                 >
                   In stock
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSavedOnly((v) => !v)}
+                  className={`h-10 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                    savedOnly
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-blue-400'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" fill={savedOnly ? 'currentColor' : 'none'} />
+                  Saved ({savedIds.length})
+                </button>
               </div>
             </div>
 
@@ -863,6 +935,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                       setSelectedCategory('All');
                       setSelectedChip('All');
                       setInStockOnly(false);
+                      setSavedOnly(false);
                       setSortOrder('featured');
                     }}
                     className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
@@ -1006,19 +1079,40 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                               </p>
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={item.stock <= 0}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setCheckoutItem(item);
-                              }}
-                              className="w-8 h-8 rounded-full bg-sky-100 hover:bg-blue-600 text-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-400 dark:hover:bg-blue-600 dark:hover:text-white flex items-center justify-center transition-colors shrink-0 disabled:opacity-40 cursor-pointer"
-                              title="Instant Buy"
-                              aria-label={`Buy ${item.title}`}
-                            >
-                              <Zap className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleSaved(item.id);
+                                }}
+                                className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                                  savedIds.includes(item.id)
+                                    ? 'bg-blue-600 border-blue-600 text-white'
+                                    : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-blue-600 hover:border-blue-400'
+                                }`}
+                                title={savedIds.includes(item.id) ? 'Remove bookmark' : 'Save item'}
+                                aria-label={savedIds.includes(item.id) ? `Unsave ${item.title}` : `Save ${item.title}`}
+                              >
+                                <Bookmark
+                                  className="w-3 h-3"
+                                  fill={savedIds.includes(item.id) ? 'currentColor' : 'none'}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={item.stock <= 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCheckoutItem(item);
+                                }}
+                                className="w-8 h-8 rounded-full bg-sky-100 hover:bg-blue-600 text-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-400 dark:hover:bg-blue-600 dark:hover:text-white flex items-center justify-center transition-colors shrink-0 disabled:opacity-40 cursor-pointer"
+                                title="Instant Buy"
+                                aria-label={`Buy ${item.title}`}
+                              >
+                                <Zap className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </article>

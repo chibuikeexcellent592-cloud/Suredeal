@@ -92,6 +92,10 @@ const FEATURE_META: Record<
     label: 'AI Section Studio',
     description: 'Create and design custom storefront sections via AI chat',
   },
+  pinned_info: {
+    label: 'Pinned Section Info',
+    description: 'Pin live notices, tips, warnings, or promos to any section',
+  },
   cms: {
     label: 'Landing Studio',
     description: 'Storefront visuals, showcase & dashboard banners',

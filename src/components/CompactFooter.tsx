@@ -15,6 +15,7 @@ export function CompactFooter({ className = '' }: CompactFooterProps) {
   const siteName = settings?.siteName || 'SureDeal Store';
   const creatorName = settings?.creatorName?.trim() || 'Excellent';
   const creatorUrl = getSafeHref(settings?.creatorUrl);
+  const versionLabel = settings?.versionLabel?.trim() || 'v2.0';
 
   return (
     <footer
@@ -34,7 +35,10 @@ export function CompactFooter({ className = '' }: CompactFooterProps) {
             </a>
           ) : (
             <span className="font-semibold text-slate-700 dark:text-slate-200">{creatorName}</span>
-          )}
+          )}{' '}
+          <span className="inline-flex items-center ml-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400 text-[10px] font-extrabold tracking-wide">
+            {versionLabel}
+          </span>
         </p>
 
         <div className="flex items-center gap-3 shrink-0">

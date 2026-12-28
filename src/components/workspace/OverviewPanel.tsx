@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -15,12 +16,14 @@ import {
   Plus,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   TrendingUp,
   Wallet,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch, formatNaira } from '../../lib/api';
+import { DEFAULT_V2_CHANGELOG_ITEMS } from '../../../shared/sectionPins';
 import type { NotificationItem, TutorialItem, WalletTransaction } from '../../types';
 
 interface OverviewResponse {
@@ -57,6 +60,13 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
   const [loading, setLoading] = useState(true);
   const [hideBalance, setHideBalance] = useState(false);
   const [selectedNotice, setSelectedNotice] = useState<NotificationItem | null>(null);
+  const [changelogDismissed, setChangelogDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('suredeal_v2_changelog_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const symbol = catalog?.settings?.currencySymbol || '₦';
   const firstName = (user?.name || 'User').trim().split(/\s+/)[0];
 
@@ -160,6 +170,106 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
           <p className="min-w-0 whitespace-pre-line">{noticeText}</p>
         </div>
       )}
+
+      {/* v2.0 Buyer Tier Progress & What's New Card */}
+      {(() => {
+        const totalOrders =
+          (data?.stats.vaultCount || 0) +
+          (data?.stats.totalSmsCount || 0) +
+          (data?.stats.activeBoostingCount || 0);
+        const tier =
+          totalOrders >= 50
+            ? { name: 'VIP Member', next: null, progress: 100, badge: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' }
+            : totalOrders >= 20
+              ? { name: 'Gold Buyer', next: 50, progress: Math.round((totalOrders / 50) * 100), badge: 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300' }
+              : totalOrders >= 5
+                ? { name: 'Silver Buyer', next: 20, progress: Math.round((totalOrders / 20) * 100), badge: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' }
+                : { name: 'Starter Member', next: 5, progress: Math.min(100, Math.round((totalOrders / 5) * 100)), badge: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' };
+        const showChangelog = settings?.v2ChangelogEnabled !== false && !changelogDismissed;
+        const changelogTitle = settings?.v2ChangelogTitle?.trim() || "What's New in Version 2.0";
+        const changelogItems =
+          Array.isArray(settings?.v2ChangelogItems) && settings.v2ChangelogItems.length > 0
+            ? settings.v2ChangelogItems
+            : DEFAULT_V2_CHANGELOG_ITEMS;
+        const versionTag = settings?.versionLabel?.trim() || 'v2.0';
+
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+            <div className={`${showChangelog ? 'lg:col-span-5' : 'lg:col-span-12'} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-3`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <Award className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Buyer Tier
+                    </p>
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                      {tier.name}
+                    </p>
+                  </div>
+                </div>
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${tier.badge}`}>
+                  {totalOrders} Order{totalOrders === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-400 transition-all duration-500"
+                    style={{ width: `${Math.max(4, tier.progress)}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {tier.next
+                    ? `${Math.max(0, tier.next - totalOrders)} more order${tier.next - totalOrders === 1 ? '' : 's'} to unlock your next buyer tier`
+                    : 'Top tier unlocked — thank you for choosing us!'}
+                </p>
+              </div>
+            </div>
+
+            {showChangelog && (
+              <div className="lg:col-span-7 bg-gradient-to-br from-blue-50/90 via-white to-sky-50/80 dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900 border border-blue-200/80 dark:border-blue-900/60 rounded-2xl p-4 shadow-2xs space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                      <Sparkles className="w-2.5 h-2.5" />
+                      {versionTag}
+                    </span>
+                    <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                      {changelogTitle}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangelogDismissed(true);
+                      try {
+                        localStorage.setItem('suredeal_v2_changelog_dismissed', '1');
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+                    aria-label="Dismiss What's New"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <ul className="space-y-1 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
+                  {changelogItems.slice(0, 3).map((line, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
+                      <span className="leading-snug">{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Quick Action Pills Row (Open Overwatch on the Left for Admins) */}
       <div className="flex items-center gap-2.5 overflow-x-auto pb-1">

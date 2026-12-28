@@ -22,6 +22,7 @@ import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
 import { SafeImage } from './SafeImage';
 import { SeasonalRibbon } from './SeasonalEffects';
+import { SectionPinnedBanner } from './SectionPinnedBanner';
 import { SiteFooter } from './SiteFooter';
 import { applyFlashSaleDiscount, isFlashSaleActive } from '../../shared/pricing';
 
@@ -489,6 +490,12 @@ export function LandingPage({
       </header>
 
       <main id="top">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 empty:hidden">
+          <SectionPinnedBanner
+            sectionKey="landing"
+            onNavigate={() => onEnterWorkspace()}
+          />
+        </div>
         {/* Soft Sky-Tinted Hero Section Matching Attached Reference */}
         <section className="relative overflow-hidden bg-gradient-to-b from-blue-50 via-blue-50/40 to-[var(--site-bg)] dark:from-blue-950/40 dark:via-slate-900/60 dark:to-[var(--site-bg)] pt-10 pb-14 sm:pt-16 sm:pb-20">
           <div

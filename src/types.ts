@@ -33,6 +33,7 @@ export type AdminFeatureTab =
   | 'catalog'
   | 'cms'
   | 'ai_sections'
+  | 'pinned_info'
   | 'copy'
   | 'promos'
   | 'notifications'
@@ -41,6 +42,19 @@ export type AdminFeatureTab =
   | 'audit'
   | 'settings'
   | 'team';
+
+export type SectionPinnedTone = 'info' | 'success' | 'warning' | 'urgent' | 'promo';
+
+export interface SectionPinnedInfo {
+  enabled: boolean;
+  title: string;
+  message: string;
+  tone: SectionPinnedTone;
+  dismissible?: boolean;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  updatedAt?: string;
+}
 
 export interface DashboardBannerItem {
   id: string;
@@ -198,6 +212,13 @@ export interface PlatformSettings {
   dashboardHistoryButtonLabel?: string;
   dashboardBanners?: DashboardBannerItem[];
   sectionLabels?: Record<string, string>;
+  sectionPinnedInfos?: Record<string, SectionPinnedInfo>;
+
+  // Version 2.0 Release Metadata & What's New
+  versionLabel?: string;
+  v2ChangelogEnabled?: boolean;
+  v2ChangelogTitle?: string;
+  v2ChangelogItems?: string[];
 
   // Welcome / Announcement Popup Modal (shown on signup & return login)
   welcomeModalEnabled?: boolean;
