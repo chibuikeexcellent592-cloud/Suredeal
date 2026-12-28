@@ -6,7 +6,6 @@ import {
   CreditCard,
   Gift,
   Home,
-  Layers,
   LayoutDashboard,
   LifeBuoy,
   Lock,
@@ -30,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetch, formatNaira } from '../lib/api';
+import { getSectionIconComponent } from '../lib/sectionIcons';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
 import { CompactFooter } from './CompactFooter';
@@ -168,7 +168,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     ...customSections.map((sec) => ({
       id: `section:${sec.id}`,
       label: sec.name,
-      icon: Layers,
+      icon: getSectionIconComponent(sec.icon),
       paused: settings?.enableMarketplace === false,
       badgeTag:
         sectionLabels[`section:${sec.id}`] !== undefined

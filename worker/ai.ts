@@ -8,6 +8,13 @@ import {
   strictNameTokensMatch,
 } from '../shared/receiptForensics.ts';
 import { sha256Hex } from './crypto.ts';
+import {
+  AI_SECTION_BUILDER_SYSTEM_INSTRUCTION,
+  sanitizeSectionDraft,
+  type AiSectionChatResponse,
+  type AiSectionChatTurn,
+  type AiSectionDraft,
+} from '../shared/aiSectionBuilder.ts';
 
 export interface ExistingDepositSnapshot {
   id: string;
@@ -798,4 +805,115 @@ Return JSON with refinedDescription, badgeTag (max 6 chars uppercase), accentCol
     return fallback;
   }
 }
+
+export async function chatWithAiSectionDesignerWeb(params: {
+  message: string;
+  history: AiSectionChatTurn[];
+  currentDraft?: Partial<AiSectionDraft> | null;
+  currencySymbol?: string;
+  geminiApiKey?: string;
+}): Promise<AiSectionChatResponse> {
+  const apiKey = (params.geminiApiKey || '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.length < 10) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured on the server. Add it in Worker Secrets to use AI Section Studio.',
+    );
+  }
+
+  const symbol = params.currencySymbol || '₦';
+  const safeHistory = (Array.isArray(params.history) ? params.history : [])
+    .slice(-12)
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'Admin-AI' : 'Admin',
+      content: String(m.content || '').slice(0, 1200),
+    }));
+
+  const currentSnapshot = params.currentDraft
+    ? JSON.stringify(sanitizeSectionDraft(params.currentDraft as Record<string, unknown>))
+    : 'null (brand new section — design from scratch)';
+
+  const prompt = [
+    `Store currency: ${symbol} (NGN).`,
+    `Current section draft:\n${currentSnapshot}`,
+    safeHistory.length > 0
+      ? `Recent conversation:\n${safeHistory.map((h) => `${h.role}: ${h.content}`).join('\n')}`
+      : 'Recent conversation: (first message)',
+    `Admin request:\n${params.message.trim().slice(0, 2000)}`,
+    'Return strict JSON with exactly two keys: "reply" (short designer explanation) and "draft" (complete section object with name, icon, description, badgeTag, accentColor, heroBadge, heroSubtitle, layoutStyle, gradientFrom, gradientTo, ctaLabel, sectionNotice, highlights, infoBlocks, categories, defaultBuyWarning, defaultBuyWarningLevel, aiNotes, active, products).',
+  ].join('\n\n');
+
+  const models = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+  let lastErr: unknown;
+
+  for (const modelName of models) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 28000);
+      let resp: Response;
+      try {
+        resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'aistudio-build',
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: AI_SECTION_BUILDER_SYSTEM_INSTRUCTION }],
+            },
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+            },
+          }),
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`Gemini HTTP ${resp.status}: ${errText.slice(0, 200)}`);
+      }
+
+      const payload = (await resp.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const jsonText = extractJsonFromModelText(rawText) || rawText.trim();
+      const parsed = JSON.parse(jsonText) as {
+        reply?: unknown;
+        draft?: Record<string, unknown>;
+      };
+
+      if (!parsed || typeof parsed !== 'object' || !parsed.draft || typeof parsed.draft !== 'object') {
+        throw new Error('AI returned an incomplete section design payload.');
+      }
+
+      const sanitizedDraft = sanitizeSectionDraft(parsed.draft, params.currentDraft || undefined);
+      const reply = String(
+        parsed.reply ||
+          `I updated the "${sanitizedDraft.name}" section with ${sanitizedDraft.products.length} item(s). Review the live preview and click Save to publish!`,
+      )
+        .trim()
+        .slice(0, 900);
+
+      return {
+        reply,
+        draft: sanitizedDraft,
+        modelUsed: modelName,
+      };
+    } catch (err) {
+      lastErr = err;
+      console.error(`Worker AI section designer error (${modelName}):`, err);
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? new Error(`AI Section Designer failed: ${lastErr.message}`)
+    : new Error('AI Section Designer failed to respond. Please try again.');
+}
+
 

@@ -88,6 +88,10 @@ const FEATURE_META: Record<
     label: 'Products & Catalog',
     description: 'Marketplace, SMS services, countries & boosting',
   },
+  ai_sections: {
+    label: 'AI Section Studio',
+    description: 'Create and design custom storefront sections via AI chat',
+  },
   cms: {
     label: 'Landing Studio',
     description: 'Storefront visuals, showcase & dashboard banners',

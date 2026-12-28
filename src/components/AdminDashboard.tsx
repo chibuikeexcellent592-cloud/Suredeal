@@ -52,6 +52,7 @@ import {
   UserPlus,
   Users,
   KeyRound,
+  Wand2,
   X,
   XCircle,
   Zap,
@@ -93,6 +94,7 @@ import {
   type PowerQuickToggleKey,
 } from './admin/AdminPowerSuitePanel';
 import { AdminSectionCopyPanel } from './admin/AdminSectionCopyPanel';
+import { AdminAiSectionStudio } from './admin/AdminAiSectionStudio';
 import { SEASONAL_PRESETS, type SeasonalThemeId } from './SeasonalEffects';
 
 interface FullAdminOverview extends AdminOverviewPayload {
@@ -975,6 +977,7 @@ export function AdminDashboard({
     },
     { id: 'users', label: `Users (${data.users.length})`, icon: Users },
     { id: 'catalog', label: 'Products', icon: Package, badge: lowStockItems.length },
+    { id: 'ai_sections', label: 'AI Section Studio', icon: Wand2 },
     { id: 'cms', label: 'Landing Studio', icon: Sparkles },
     { id: 'copy', label: 'Wallet & Sections Copy', icon: FileText },
     { id: 'promos', label: `Promo Codes (${data.promoCodes.length})`, icon: Tag },
@@ -4980,6 +4983,9 @@ export function AdminDashboard({
 
           {/* CATALOG, SECTIONS & LOGOS */}
           {tab === 'catalog' && <AdminCatalogPanel data={data} onRefresh={loadAdmin} />}
+
+          {/* AI SECTION STUDIO */}
+          {tab === 'ai_sections' && <AdminAiSectionStudio data={data} onRefresh={loadAdmin} />}
 
           {/* WALLET & SECTIONS COPY */}
           {tab === 'copy' && (

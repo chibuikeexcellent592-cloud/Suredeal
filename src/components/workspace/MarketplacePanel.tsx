@@ -22,6 +22,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { apiFetch, copyText, formatNaira, parseAccountCredential } from '../../lib/api';
 import { getSectionCopy } from '../../lib/sectionCopy';
+import { getSectionIconComponent } from '../../lib/sectionIcons';
 import { applyFlashSaleDiscount } from '../../../shared/pricing';
 import type {
   CustomSection,
@@ -1133,9 +1134,12 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [selectedProd, setSelectedProd] = useState<CustomSectionProduct | null>(null);
   const [secQty, setSecQty] = useState(1);
+  const [activeCategory, setActiveCategory] = useState<string>('All');
 
   useEffect(() => {
     setLoading(true);
+    setActiveCategory('All');
+    setSelectedProd(null);
     apiFetch<{ section: CustomSection }>(`/api/sections/${sectionId}`)
       .then((res) => setSection(res.section))
       .catch((err) => notify(err instanceof Error ? err.message : 'Failed to load section', 'error'))
@@ -1401,60 +1405,284 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
     );
   }
 
+  const SectionIcon = getSectionIconComponent(section.icon);
+  const hasCustomGradient = Boolean(section.gradientFrom && section.gradientTo);
+  const accentColor = section.accentColor || '#0077FF';
+  const layoutStyle = section.layoutStyle || 'grid';
+  const ctaLabel = section.ctaLabel || 'Buy Now';
+  const highlights = Array.isArray(section.highlights) ? section.highlights : [];
+  const infoBlocks = Array.isArray(section.infoBlocks) ? section.infoBlocks : [];
+  const categories = Array.isArray(section.categories) ? section.categories : [];
+  const visibleProducts =
+    activeCategory === 'All'
+      ? section.products
+      : (() => {
+          const kw = activeCategory.toLowerCase();
+          const matched = section.products.filter(
+            (p) =>
+              p.title.toLowerCase().includes(kw) ||
+              (p.shortSpec || '').toLowerCase().includes(kw) ||
+              (p.description || '').toLowerCase().includes(kw),
+          );
+          return matched.length > 0 ? matched : section.products;
+        })();
+
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500 p-5 text-white shadow-sm">
-        <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-bold text-sky-100">
-          <Sparkles className="w-4 h-4" />
-          <span>Featured Section</span>
+      <div
+        className={`rounded-2xl p-5 sm:p-6 text-white shadow-sm space-y-4 ${
+          hasCustomGradient ? '' : 'bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500'
+        }`}
+        style={
+          hasCustomGradient
+            ? {
+                background: `linear-gradient(135deg, ${section.gradientFrom}, ${section.gradientTo})`,
+              }
+            : undefined
+        }
+      >
+        <div>
+          <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-bold text-white/90">
+            <SectionIcon className="w-4 h-4" />
+            <span>{section.heroBadge || 'Featured Section'}</span>
+            {section.badgeTag && (
+              <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
+                {section.badgeTag}
+              </span>
+            )}
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-1">
+            {section.name}
+          </h1>
+          {(section.heroSubtitle || section.description) && (
+            <p className="text-sm text-white/90 mt-1 max-w-2xl leading-relaxed">
+              {section.heroSubtitle || section.description}
+            </p>
+          )}
         </div>
-        <h1 className="font-display text-2xl font-bold mt-1">{section.name}</h1>
-        {section.description && <p className="text-sm text-sky-100 mt-1">{section.description}</p>}
+
+        {highlights.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-white/20">
+            {highlights.map((h, i) => (
+              <div key={i} className="bg-white/15 backdrop-blur-xs rounded-xl px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wider text-white/80 font-semibold">
+                  {h.label}
+                </p>
+                <p className="text-xs sm:text-sm font-extrabold text-white mt-0.5 truncate">
+                  {h.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {section.products.length === 0 ? (
+      {section.sectionNotice && (
+        <div className="flex items-start gap-2.5 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200 shadow-2xs">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" style={{ color: accentColor }} />
+          <p className="leading-relaxed">{section.sectionNotice}</p>
+        </div>
+      )}
+
+      {categories.length > 0 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {['All', ...categories].map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCategory(cat)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+                activeCategory === cat
+                  ? 'text-white border-transparent shadow-2xs'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+              }`}
+              style={activeCategory === cat ? { backgroundColor: accentColor } : undefined}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visibleProducts.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500">
           No active products in this section yet.
         </div>
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-          {section.products.map((prod) => {
+      ) : layoutStyle === 'spotlight' ? (
+        <div className="space-y-4">
+          {(() => {
+            const first = visibleProducts[0];
+            const firstFlash = applyFlashSaleDiscount(first.price, catalog?.settings, 'marketplace');
+            return (
+              <article
+                onClick={() => setSelectedProd(first)}
+                className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all grid grid-cols-1 md:grid-cols-12"
+              >
+                <div className="md:col-span-5">
+                  <ProductCoverBanner
+                    title={first.title}
+                    imageUrl={first.imageUrl}
+                    variant="page"
+                  />
+                </div>
+                <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
+                  <div className="space-y-2.5">
+                    <span
+                      className="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider text-white"
+                      style={{ backgroundColor: accentColor }}
+                    >
+                      Spotlight · {first.stock} left
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <ProductInlineLogo
+                        title={first.title}
+                        logoUrl={first.logoUrl}
+                        bounceLogo={first.bounceLogo}
+                        size="md"
+                      />
+                      <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                        {first.title}
+                      </h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
+                      {first.description || first.shortSpec}
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums"
+                        style={{ color: accentColor }}
+                      >
+                        {formatNaira(firstFlash.finalAmount, symbol)}
+                      </span>
+                      {firstFlash.active && firstFlash.finalAmount < first.price && (
+                        <span className="text-xs line-through text-slate-400 tabular-nums">
+                          {formatNaira(first.price, symbol)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={first.stock <= 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedProd(first);
+                      }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-xs disabled:opacity-50 cursor-pointer"
+                      style={{ backgroundColor: accentColor }}
+                    >
+                      <Zap className="w-4 h-4" />
+                      {ctaLabel}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })()}
+
+          {visibleProducts.length > 1 && (
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+              {visibleProducts.slice(1).map((prod) => {
+                const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
+                return (
+                  <article
+                    key={prod.id}
+                    onClick={() => setSelectedProd(prod)}
+                    className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
+                  >
+                    <ProductCoverBanner
+                      title={prod.title}
+                      imageUrl={prod.imageUrl}
+                      variant="medium"
+                    />
+                    <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
+                      <div>
+                        <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
+                          {section.name} · {prod.stock} left
+                        </p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <ProductInlineLogo
+                            title={prod.title}
+                            logoUrl={prod.logoUrl}
+                            bounceLogo={prod.bounceLogo}
+                          />
+                          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 dark:text-white min-w-0 line-clamp-2">
+                            {prod.title}
+                          </h3>
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
+                          {prod.shortSpec}
+                        </p>
+                      </div>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <span
+                          className="font-display text-sm sm:text-base font-extrabold tabular-nums"
+                          style={{ color: accentColor }}
+                        >
+                          {formatNaira(flash.finalAmount, symbol)}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={prod.stock <= 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedProd(prod);
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white shrink-0 cursor-pointer disabled:opacity-40"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {ctaLabel}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : layoutStyle === 'list' ? (
+        <div className="space-y-3">
+          {visibleProducts.map((prod) => {
             const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
             return (
-            <article
-              key={prod.id}
-              onClick={() => setSelectedProd(prod)}
-              className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
-            >
-              <ProductCoverBanner
-                title={prod.title}
-                imageUrl={prod.imageUrl}
-                variant="medium"
-              />
-              <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
-                <div>
-                  <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
-                    {section.name} · {prod.stock} left
-                  </p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <ProductInlineLogo
-                      title={prod.title}
-                      logoUrl={prod.logoUrl}
-                      bounceLogo={prod.bounceLogo}
-                    />
-                    <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 dark:text-white min-w-0 line-clamp-2">
-                      {prod.title}
-                    </h3>
+              <article
+                key={prod.id}
+                onClick={() => setSelectedProd(prod)}
+                className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
+              >
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <ProductInlineLogo
+                    title={prod.title}
+                    logoUrl={prod.logoUrl}
+                    bounceLogo={prod.bounceLogo}
+                    size="md"
+                  />
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                        {prod.title}
+                      </h3>
+                      <span className="text-[10px] font-bold uppercase text-slate-400">
+                        {prod.stock} left
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                      {prod.description || prod.shortSpec}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">{prod.shortSpec}</p>
                 </div>
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-1 flex-wrap min-w-0">
-                    <span className="font-display text-sm sm:text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
+                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
+                  <div className="flex items-baseline gap-1.5">
+                    <span
+                      className="font-display text-lg font-extrabold tabular-nums"
+                      style={{ color: accentColor }}
+                    >
                       {formatNaira(flash.finalAmount, symbol)}
                     </span>
                     {flash.active && flash.finalAmount < prod.price && (
-                      <span className="text-[10px] line-through text-slate-400 tabular-nums">
+                      <span className="text-[11px] line-through text-slate-400 tabular-nums">
                         {formatNaira(prod.price, symbol)}
                       </span>
                     )}
@@ -1466,14 +1694,108 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                       e.stopPropagation();
                       setSelectedProd(prod);
                     }}
-                    className="w-8 h-8 rounded-full bg-sky-100 hover:bg-blue-600 text-blue-600 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-40"
+                    style={{ backgroundColor: accentColor }}
                   >
                     <Zap className="w-3.5 h-3.5" />
+                    {ctaLabel}
                   </button>
                 </div>
-              </div>
-            </article>
-          );})}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          className={
+            layoutStyle === 'compact'
+              ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3'
+              : 'grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4'
+          }
+        >
+          {visibleProducts.map((prod) => {
+            const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
+            return (
+              <article
+                key={prod.id}
+                onClick={() => setSelectedProd(prod)}
+                className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
+              >
+                {layoutStyle !== 'compact' && (
+                  <ProductCoverBanner
+                    title={prod.title}
+                    imageUrl={prod.imageUrl}
+                    variant="medium"
+                  />
+                )}
+                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
+                  <div>
+                    <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
+                      {section.name} · {prod.stock} left
+                    </p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <ProductInlineLogo
+                        title={prod.title}
+                        logoUrl={prod.logoUrl}
+                        bounceLogo={prod.bounceLogo}
+                      />
+                      <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 dark:text-white min-w-0 line-clamp-2">
+                        {prod.title}
+                      </h3>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
+                      {prod.shortSpec}
+                    </p>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-1 flex-wrap min-w-0">
+                      <span
+                        className="font-display text-sm sm:text-base font-extrabold tabular-nums"
+                        style={{ color: accentColor }}
+                      >
+                        {formatNaira(flash.finalAmount, symbol)}
+                      </span>
+                      {flash.active && flash.finalAmount < prod.price && (
+                        <span className="text-[10px] line-through text-slate-400 tabular-nums">
+                          {formatNaira(prod.price, symbol)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={prod.stock <= 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedProd(prod);
+                      }}
+                      className="px-2.5 h-8 rounded-full bg-sky-100 hover:bg-blue-600 text-blue-600 hover:text-white flex items-center justify-center gap-1 transition-colors shrink-0 cursor-pointer text-[10px] font-bold"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      {layoutStyle === 'compact' && <span className="hidden sm:inline">{ctaLabel}</span>}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {infoBlocks.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+          {infoBlocks.map((block, i) => (
+            <div
+              key={i}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-1.5 shadow-2xs"
+            >
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                {block.title}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                {block.body}
+              </p>
+            </div>
+          ))}
         </div>
       )}
     </div>

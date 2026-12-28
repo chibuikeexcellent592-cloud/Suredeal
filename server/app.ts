@@ -5,9 +5,18 @@ import path from 'node:path';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import {
+  chatWithAiSectionDesigner,
   generateCustomSectionSetupWithAi,
   verifyMoniepointReceiptWithAi,
 } from './ai.ts';
+import {
+  sanitizeCategories,
+  sanitizeHexColor,
+  sanitizeHighlights,
+  sanitizeInfoBlocks,
+  sanitizeLayoutStyle,
+  sanitizeSectionIcon,
+} from '../shared/aiSectionBuilder.ts';
 import { sendTransactionalEmail, sendVerificationCodeEmail } from './mailer.ts';
 import { dispatchAdminPhoneAlert } from './notify.ts';
 import {
@@ -221,6 +230,7 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'accounting',
   'catalog',
   'cms',
+  'ai_sections',
   'copy',
   'promos',
   'notifications',
@@ -4778,93 +4788,293 @@ export function createApiApp(): express.Express {
     res.json({ ok: true });
   });
 
-  // --- ADMIN CUSTOM SECTIONS & PRODUCTS ---
-  app.post('/api/admin/sections/ai-setup', requireAuth, requireAdminScope('cms', 'catalog'), async (req, res) => {
-    const name = String(req.body?.name || '').trim();
-    if (!name) {
-      res.status(400).json({ error: 'Section name is required for AI setup' });
-      return;
-    }
-    const setup = await generateCustomSectionSetupWithAi({
-      name,
-      description: String(req.body?.description || ''),
-      goal: String(req.body?.goal || ''),
-      currencySymbol: store.db.settings.currencySymbol,
-    });
-    res.json({ setup });
-  });
+  // --- ADMIN AI SECTION STUDIO & CUSTOM SECTIONS ---
+  app.post(
+    '/api/admin/ai-sections/chat',
+    requireAuth,
+    requireAdminScope('ai_sections', 'cms', 'catalog'),
+    async (req, res) => {
+      const message = String(req.body?.message || '').trim();
+      if (!message) {
+        res.status(400).json({ error: 'Please type what you want the AI to design or change.' });
+        return;
+      }
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+      const history = rawHistory
+        .slice(-16)
+        .filter((m: unknown) => m && typeof m === 'object')
+        .map((m: { role?: unknown; content?: unknown }) => ({
+          role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+          content: String(m.content || '').slice(0, 1200),
+        }));
+      const currentDraft =
+        req.body?.currentDraft && typeof req.body.currentDraft === 'object'
+          ? (req.body.currentDraft as Record<string, unknown>)
+          : null;
 
-  app.post('/api/admin/sections', requireAuth, requireAdminScope('cms', 'catalog'), (req, res) => {
-    const starterProductsRaw = Array.isArray(req.body?.products) ? req.body.products : [];
-    const secId = makeId('sec');
-    const section: CustomSection = {
-      id: secId,
-      name: String(req.body?.name || 'Special Deals').trim(),
-      icon: String(req.body?.icon || 'layers').trim(),
-      description: String(req.body?.description || '').trim(),
-      badgeTag: typeof req.body?.badgeTag === 'string' ? req.body.badgeTag.trim().slice(0, 12) : undefined,
-      accentColor: typeof req.body?.accentColor === 'string' ? req.body.accentColor.trim() : undefined,
-      defaultBuyWarning:
-        typeof req.body?.defaultBuyWarning === 'string' ? req.body.defaultBuyWarning.trim() : undefined,
-      defaultBuyWarningLevel:
-        req.body?.defaultBuyWarningLevel === 'info' ? 'info' : req.body?.defaultBuyWarningLevel === 'serious' ? 'serious' : undefined,
-      aiNotes: typeof req.body?.aiNotes === 'string' ? req.body.aiNotes.trim() : undefined,
-      active: req.body?.active !== false,
-      products: starterProductsRaw.map((p: Partial<CustomSectionProduct>) => ({
-        id: makeId('sprod'),
-        sectionId: secId,
-        title: String(p.title || 'Section Product').trim(),
-        shortSpec: String(p.shortSpec || 'Instant access').trim(),
-        description: String(p.description || '').trim(),
-        buyWarning: String(p.buyWarning ?? '').trim(),
-        buyWarningLevel: p.buyWarningLevel === 'info' ? 'info' : 'serious',
-        price: Math.max(50, Number(p.price || 1500)),
-        stock: Math.max(0, Number(p.stock || 20)),
-        imageUrl:
-          String(p.imageUrl || '').trim() ||
-          '/src/assets/images/marketplace_digital_vault_1794869408342.jpg',
-        logoUrl: String(p.logoUrl || '').trim(),
-        bounceLogo: Boolean(p.bounceLogo),
-        credentialTemplate: String(p.credentialTemplate || 'ACCESS-{{KEY4}}-{{RAND4}}'),
-        active: p.active !== false,
-      })),
-    };
-    store.db.customSections.push(section);
-    store.save();
-    res.status(201).json({ section });
-  });
+      try {
+        const result = await chatWithAiSectionDesigner({
+          message,
+          history,
+          currentDraft,
+          currencySymbol: store.db.settings.currencySymbol,
+        });
+        res.json(result);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'AI Section Designer failed.';
+        const status = msg.includes('GEMINI_API_KEY') ? 503 : 502;
+        res.status(status).json({ error: msg });
+      }
+    },
+  );
 
-  app.patch('/api/admin/sections/:id', requireAuth, requireAdminScope('cms', 'catalog'), (req, res) => {
-    const section = store.db.customSections.find((s) => s.id === req.params.id);
-    if (!section) {
-      res.status(404).json({ error: 'Section not found' });
-      return;
-    }
-    if (typeof req.body?.name === 'string' && req.body.name.trim()) section.name = req.body.name.trim();
-    if (typeof req.body?.icon === 'string' && req.body.icon.trim()) section.icon = req.body.icon.trim();
-    if (typeof req.body?.description === 'string') section.description = req.body.description.trim();
-    if (typeof req.body?.badgeTag === 'string') section.badgeTag = req.body.badgeTag.trim().slice(0, 12);
-    if (typeof req.body?.accentColor === 'string') section.accentColor = req.body.accentColor.trim();
-    if (typeof req.body?.defaultBuyWarning === 'string') {
-      section.defaultBuyWarning = req.body.defaultBuyWarning.trim();
-    }
-    if (
-      req.body?.defaultBuyWarningLevel === 'info' ||
-      req.body?.defaultBuyWarningLevel === 'serious'
-    ) {
-      section.defaultBuyWarningLevel = req.body.defaultBuyWarningLevel;
-    }
-    if (typeof req.body?.aiNotes === 'string') section.aiNotes = req.body.aiNotes.trim();
-    if (typeof req.body?.active === 'boolean') section.active = req.body.active;
-    store.save();
-    res.json({ section });
-  });
+  app.post(
+    '/api/admin/sections/ai-setup',
+    requireAuth,
+    requireAdminScope('ai_sections', 'cms', 'catalog'),
+    async (req, res) => {
+      const name = String(req.body?.name || '').trim();
+      if (!name) {
+        res.status(400).json({ error: 'Section name is required for AI setup' });
+        return;
+      }
+      const setup = await generateCustomSectionSetupWithAi({
+        name,
+        description: String(req.body?.description || ''),
+        goal: String(req.body?.goal || ''),
+        currencySymbol: store.db.settings.currencySymbol,
+      });
+      res.json({ setup });
+    },
+  );
 
-  app.delete('/api/admin/sections/:id', requireAuth, requireAdminScope('cms', 'catalog'), (req, res) => {
-    store.db.customSections = store.db.customSections.filter((s) => s.id !== req.params.id);
-    store.save();
-    res.json({ ok: true });
-  });
+  app.post(
+    '/api/admin/sections',
+    requireAuth,
+    requireAdminScope('ai_sections', 'cms', 'catalog'),
+    (req, res) => {
+      const starterProductsRaw = Array.isArray(req.body?.products) ? req.body.products : [];
+      const rawChat = Array.isArray(req.body?.chatHistory) ? req.body.chatHistory : [];
+      const secId = makeId('sec');
+      const section: CustomSection = {
+        id: secId,
+        name: String(req.body?.name || 'Special Deals').trim().slice(0, 48),
+        icon: sanitizeSectionIcon(req.body?.icon, 'layers'),
+        description: String(req.body?.description || '').trim().slice(0, 220),
+        badgeTag:
+          typeof req.body?.badgeTag === 'string' && req.body.badgeTag.trim()
+            ? req.body.badgeTag.trim().toUpperCase().slice(0, 12)
+            : undefined,
+        accentColor:
+          typeof req.body?.accentColor === 'string' && req.body.accentColor.trim()
+            ? sanitizeHexColor(req.body.accentColor, '#0077FF')
+            : undefined,
+        heroBadge:
+          typeof req.body?.heroBadge === 'string' && req.body.heroBadge.trim()
+            ? req.body.heroBadge.trim().slice(0, 36)
+            : undefined,
+        heroSubtitle:
+          typeof req.body?.heroSubtitle === 'string' && req.body.heroSubtitle.trim()
+            ? req.body.heroSubtitle.trim().slice(0, 200)
+            : undefined,
+        layoutStyle: req.body?.layoutStyle ? sanitizeLayoutStyle(req.body.layoutStyle) : undefined,
+        gradientFrom:
+          typeof req.body?.gradientFrom === 'string' && req.body.gradientFrom.trim()
+            ? sanitizeHexColor(req.body.gradientFrom, '#0077FF')
+            : undefined,
+        gradientTo:
+          typeof req.body?.gradientTo === 'string' && req.body.gradientTo.trim()
+            ? sanitizeHexColor(req.body.gradientTo, '#0EA5E9')
+            : undefined,
+        ctaLabel:
+          typeof req.body?.ctaLabel === 'string' && req.body.ctaLabel.trim()
+            ? req.body.ctaLabel.trim().slice(0, 24)
+            : undefined,
+        sectionNotice:
+          typeof req.body?.sectionNotice === 'string' && req.body.sectionNotice.trim()
+            ? req.body.sectionNotice.trim().slice(0, 280)
+            : undefined,
+        highlights: Array.isArray(req.body?.highlights)
+          ? sanitizeHighlights(req.body.highlights)
+          : undefined,
+        infoBlocks: Array.isArray(req.body?.infoBlocks)
+          ? sanitizeInfoBlocks(req.body.infoBlocks)
+          : undefined,
+        categories: Array.isArray(req.body?.categories)
+          ? sanitizeCategories(req.body.categories)
+          : undefined,
+        chatHistory:
+          rawChat.length > 0
+            ? rawChat.slice(-30).map((m: { role?: unknown; content?: unknown; createdAt?: unknown }) => ({
+                role: m.role === 'assistant' ? 'assistant' : 'user',
+                content: String(m.content || '').slice(0, 1500),
+                createdAt:
+                  typeof m.createdAt === 'string' && m.createdAt
+                    ? m.createdAt
+                    : new Date().toISOString(),
+              }))
+            : undefined,
+        defaultBuyWarning:
+          typeof req.body?.defaultBuyWarning === 'string'
+            ? req.body.defaultBuyWarning.trim()
+            : undefined,
+        defaultBuyWarningLevel:
+          req.body?.defaultBuyWarningLevel === 'info'
+            ? 'info'
+            : req.body?.defaultBuyWarningLevel === 'serious'
+              ? 'serious'
+              : undefined,
+        aiNotes: typeof req.body?.aiNotes === 'string' ? req.body.aiNotes.trim() : undefined,
+        active: req.body?.active !== false,
+        products: starterProductsRaw.map((p: Partial<CustomSectionProduct>) => ({
+          id: makeId('sprod'),
+          sectionId: secId,
+          title: String(p.title || 'Section Product').trim().slice(0, 90),
+          shortSpec: String(p.shortSpec || 'Instant access').trim().slice(0, 110),
+          description: String(p.description || '').trim().slice(0, 600),
+          buyWarning: String(p.buyWarning ?? '').trim().slice(0, 320),
+          buyWarningLevel: p.buyWarningLevel === 'info' ? 'info' : 'serious',
+          price: Math.max(50, Number(p.price || 1500)),
+          stock: Math.max(0, Number(p.stock ?? 20)),
+          imageUrl:
+            String(p.imageUrl || '').trim() ||
+            '/src/assets/images/marketplace_digital_vault_1794869408342.jpg',
+          logoUrl: String(p.logoUrl || '').trim(),
+          bounceLogo: Boolean(p.bounceLogo),
+          credentialTemplate: String(p.credentialTemplate || 'ACCESS-{{KEY4}}-{{RAND4}}').slice(0, 160),
+          active: p.active !== false,
+        })),
+      };
+      store.db.customSections.push(section);
+      store.save();
+      res.status(201).json({ section });
+    },
+  );
+
+  app.patch(
+    '/api/admin/sections/:id',
+    requireAuth,
+    requireAdminScope('ai_sections', 'cms', 'catalog'),
+    (req, res) => {
+      const section = store.db.customSections.find((s) => s.id === req.params.id);
+      if (!section) {
+        res.status(404).json({ error: 'Section not found' });
+        return;
+      }
+      if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+        section.name = req.body.name.trim().slice(0, 48);
+      }
+      if (typeof req.body?.icon === 'string' && req.body.icon.trim()) {
+        section.icon = sanitizeSectionIcon(req.body.icon, section.icon);
+      }
+      if (typeof req.body?.description === 'string') {
+        section.description = req.body.description.trim().slice(0, 220);
+      }
+      if (typeof req.body?.badgeTag === 'string') {
+        section.badgeTag = req.body.badgeTag.trim().toUpperCase().slice(0, 12);
+      }
+      if (typeof req.body?.accentColor === 'string' && req.body.accentColor.trim()) {
+        section.accentColor = sanitizeHexColor(req.body.accentColor, section.accentColor || '#0077FF');
+      }
+      if (typeof req.body?.heroBadge === 'string') {
+        section.heroBadge = req.body.heroBadge.trim().slice(0, 36);
+      }
+      if (typeof req.body?.heroSubtitle === 'string') {
+        section.heroSubtitle = req.body.heroSubtitle.trim().slice(0, 200);
+      }
+      if (req.body?.layoutStyle) {
+        section.layoutStyle = sanitizeLayoutStyle(req.body.layoutStyle, section.layoutStyle || 'grid');
+      }
+      if (typeof req.body?.gradientFrom === 'string' && req.body.gradientFrom.trim()) {
+        section.gradientFrom = sanitizeHexColor(req.body.gradientFrom, section.gradientFrom || '#0077FF');
+      }
+      if (typeof req.body?.gradientTo === 'string' && req.body.gradientTo.trim()) {
+        section.gradientTo = sanitizeHexColor(req.body.gradientTo, section.gradientTo || '#0EA5E9');
+      }
+      if (typeof req.body?.ctaLabel === 'string') {
+        section.ctaLabel = req.body.ctaLabel.trim().slice(0, 24);
+      }
+      if (typeof req.body?.sectionNotice === 'string') {
+        section.sectionNotice = req.body.sectionNotice.trim().slice(0, 280);
+      }
+      if (Array.isArray(req.body?.highlights)) {
+        section.highlights = sanitizeHighlights(req.body.highlights);
+      }
+      if (Array.isArray(req.body?.infoBlocks)) {
+        section.infoBlocks = sanitizeInfoBlocks(req.body.infoBlocks);
+      }
+      if (Array.isArray(req.body?.categories)) {
+        section.categories = sanitizeCategories(req.body.categories);
+      }
+      if (Array.isArray(req.body?.chatHistory)) {
+        section.chatHistory = req.body.chatHistory
+          .slice(-30)
+          .map((m: { role?: unknown; content?: unknown; createdAt?: unknown }) => ({
+            role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+            content: String(m.content || '').slice(0, 1500),
+            createdAt:
+              typeof m.createdAt === 'string' && m.createdAt ? m.createdAt : new Date().toISOString(),
+          }));
+      }
+      if (Array.isArray(req.body?.products)) {
+        const existingById = new Map(section.products.map((p) => [p.id, p]));
+        section.products = req.body.products
+          .slice(0, 24)
+          .map((p: Partial<CustomSectionProduct>) => {
+            const existing = p.id ? existingById.get(p.id) : undefined;
+            return {
+              id: existing?.id || makeId('sprod'),
+              sectionId: section.id,
+              title: String(p.title || existing?.title || 'Section Product').trim().slice(0, 90),
+              shortSpec: String(p.shortSpec ?? existing?.shortSpec ?? 'Instant access')
+                .trim()
+                .slice(0, 110),
+              description: String(p.description ?? existing?.description ?? '').trim().slice(0, 600),
+              buyWarning: String(p.buyWarning ?? existing?.buyWarning ?? '').trim().slice(0, 320),
+              buyWarningLevel:
+                p.buyWarningLevel === 'info' || p.buyWarningLevel === 'serious'
+                  ? p.buyWarningLevel
+                  : existing?.buyWarningLevel || 'serious',
+              price: Math.max(50, Number(p.price ?? existing?.price ?? 1500)),
+              stock: Math.max(0, Number(p.stock ?? existing?.stock ?? 20)),
+              imageUrl:
+                String(p.imageUrl ?? existing?.imageUrl ?? '').trim() ||
+                '/src/assets/images/marketplace_digital_vault_1794869408342.jpg',
+              logoUrl: String(p.logoUrl ?? existing?.logoUrl ?? '').trim(),
+              bounceLogo: Boolean(p.bounceLogo ?? existing?.bounceLogo ?? false),
+              credentialTemplate: String(
+                p.credentialTemplate ?? existing?.credentialTemplate ?? 'ACCESS-{{KEY4}}-{{RAND4}}',
+              ).slice(0, 160),
+              active: p.active !== undefined ? Boolean(p.active) : existing?.active !== false,
+            };
+          });
+      }
+      if (typeof req.body?.defaultBuyWarning === 'string') {
+        section.defaultBuyWarning = req.body.defaultBuyWarning.trim();
+      }
+      if (
+        req.body?.defaultBuyWarningLevel === 'info' ||
+        req.body?.defaultBuyWarningLevel === 'serious'
+      ) {
+        section.defaultBuyWarningLevel = req.body.defaultBuyWarningLevel;
+      }
+      if (typeof req.body?.aiNotes === 'string') section.aiNotes = req.body.aiNotes.trim();
+      if (typeof req.body?.active === 'boolean') section.active = req.body.active;
+      store.save();
+      res.json({ section });
+    },
+  );
+
+  app.delete(
+    '/api/admin/sections/:id',
+    requireAuth,
+    requireAdminScope('ai_sections', 'cms', 'catalog'),
+    (req, res) => {
+      store.db.customSections = store.db.customSections.filter((s) => s.id !== req.params.id);
+      store.save();
+      res.json({ ok: true });
+    },
+  );
 
   app.post('/api/admin/section-products', requireAuth, requireAdminScope('cms', 'catalog'), (req, res) => {
     const sectionId = String(req.body?.sectionId || '');

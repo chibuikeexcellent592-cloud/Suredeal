@@ -23,9 +23,18 @@ import type {
   SmsService,
 } from '../src/types.ts';
 import {
+  chatWithAiSectionDesignerWeb,
   generateCustomSectionSetupWithAiWeb,
   verifyMoniepointReceiptWithAiWeb,
 } from './ai.ts';
+import {
+  sanitizeCategories,
+  sanitizeHexColor,
+  sanitizeHighlights,
+  sanitizeInfoBlocks,
+  sanitizeLayoutStyle,
+  sanitizeSectionIcon,
+} from '../shared/aiSectionBuilder.ts';
 import {
   base64ToBytes,
   buildCredentialFromTemplateWeb,
@@ -89,6 +98,7 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'accounting',
   'catalog',
   'cms',
+  'ai_sections',
   'copy',
   'promos',
   'notifications',
@@ -5400,9 +5410,45 @@ export class SureDealStoreDO {
           return okJson({ ok: true });
         }
 
-        // --- SECTIONS ---
+        // --- AI SECTION STUDIO & CUSTOM SECTIONS ---
+        if (method === 'POST' && pathname === '/api/admin/ai-sections/chat') {
+          const scopeErr = this.requireAdminScope(currentUser, request, 'ai_sections', 'cms', 'catalog');
+          if (scopeErr) return scopeErr;
+          const body = await readJsonBody(request);
+          const message = String(body.message || '').trim();
+          if (!message) {
+            return errJson('Please type what you want the AI to design or change.', 400);
+          }
+          const rawHistory = Array.isArray(body.history) ? body.history : [];
+          const history = rawHistory
+            .slice(-16)
+            .filter((m: unknown) => m && typeof m === 'object')
+            .map((m: { role?: unknown; content?: unknown }) => ({
+              role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+              content: String(m.content || '').slice(0, 1200),
+            }));
+          const currentDraft =
+            body.currentDraft && typeof body.currentDraft === 'object'
+              ? (body.currentDraft as Record<string, unknown>)
+              : null;
+          try {
+            const result = await chatWithAiSectionDesignerWeb({
+              message,
+              history,
+              currentDraft,
+              currencySymbol: db.settings.currencySymbol,
+              geminiApiKey: this.env.GEMINI_API_KEY,
+            });
+            return okJson(result);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'AI Section Designer failed.';
+            const status = msg.includes('GEMINI_API_KEY') ? 503 : 502;
+            return errJson(msg, status);
+          }
+        }
+
         if (method === 'POST' && pathname === '/api/admin/sections/ai-setup') {
-          const scopeErr = this.requireAdminScope(currentUser, request, 'cms', 'catalog');
+          const scopeErr = this.requireAdminScope(currentUser, request, 'ai_sections', 'cms', 'catalog');
           if (scopeErr) return scopeErr;
           const body = await readJsonBody(request);
           const name = String(body.name || '').trim();
@@ -5417,20 +5463,70 @@ export class SureDealStoreDO {
         }
 
         if (method === 'POST' && pathname === '/api/admin/sections') {
-          const scopeErr = this.requireAdminScope(currentUser, request, 'cms', 'catalog');
+          const scopeErr = this.requireAdminScope(currentUser, request, 'ai_sections', 'cms', 'catalog');
           if (scopeErr) return scopeErr;
           const body = await readJsonBody(request);
           const secId = makeId('sec');
           const starterRaw = Array.isArray(body.products) ? body.products : [];
+          const rawChat = Array.isArray(body.chatHistory) ? body.chatHistory : [];
           const section: CustomSection = {
             id: secId,
-            name: String(body.name || 'Special Deals').trim(),
-            icon: String(body.icon || 'layers').trim(),
-            description: String(body.description || '').trim(),
+            name: String(body.name || 'Special Deals').trim().slice(0, 48),
+            icon: sanitizeSectionIcon(body.icon, 'layers'),
+            description: String(body.description || '').trim().slice(0, 220),
             badgeTag:
-              typeof body.badgeTag === 'string' ? body.badgeTag.trim().slice(0, 12) : undefined,
+              typeof body.badgeTag === 'string' && body.badgeTag.trim()
+                ? body.badgeTag.trim().toUpperCase().slice(0, 12)
+                : undefined,
             accentColor:
-              typeof body.accentColor === 'string' ? body.accentColor.trim() : undefined,
+              typeof body.accentColor === 'string' && body.accentColor.trim()
+                ? sanitizeHexColor(body.accentColor, '#0077FF')
+                : undefined,
+            heroBadge:
+              typeof body.heroBadge === 'string' && body.heroBadge.trim()
+                ? body.heroBadge.trim().slice(0, 36)
+                : undefined,
+            heroSubtitle:
+              typeof body.heroSubtitle === 'string' && body.heroSubtitle.trim()
+                ? body.heroSubtitle.trim().slice(0, 200)
+                : undefined,
+            layoutStyle: body.layoutStyle ? sanitizeLayoutStyle(body.layoutStyle) : undefined,
+            gradientFrom:
+              typeof body.gradientFrom === 'string' && body.gradientFrom.trim()
+                ? sanitizeHexColor(body.gradientFrom, '#0077FF')
+                : undefined,
+            gradientTo:
+              typeof body.gradientTo === 'string' && body.gradientTo.trim()
+                ? sanitizeHexColor(body.gradientTo, '#0EA5E9')
+                : undefined,
+            ctaLabel:
+              typeof body.ctaLabel === 'string' && body.ctaLabel.trim()
+                ? body.ctaLabel.trim().slice(0, 24)
+                : undefined,
+            sectionNotice:
+              typeof body.sectionNotice === 'string' && body.sectionNotice.trim()
+                ? body.sectionNotice.trim().slice(0, 280)
+                : undefined,
+            highlights: Array.isArray(body.highlights)
+              ? sanitizeHighlights(body.highlights)
+              : undefined,
+            infoBlocks: Array.isArray(body.infoBlocks)
+              ? sanitizeInfoBlocks(body.infoBlocks)
+              : undefined,
+            categories: Array.isArray(body.categories)
+              ? sanitizeCategories(body.categories)
+              : undefined,
+            chatHistory:
+              rawChat.length > 0
+                ? rawChat.slice(-30).map((m: { role?: unknown; content?: unknown; createdAt?: unknown }) => ({
+                    role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+                    content: String(m.content || '').slice(0, 1500),
+                    createdAt:
+                      typeof m.createdAt === 'string' && m.createdAt
+                        ? m.createdAt
+                        : new Date().toISOString(),
+                  }))
+                : undefined,
             defaultBuyWarning:
               typeof body.defaultBuyWarning === 'string'
                 ? body.defaultBuyWarning.trim()
@@ -5446,19 +5542,19 @@ export class SureDealStoreDO {
             products: starterRaw.map((p: Partial<CustomSectionProduct>) => ({
               id: makeId('sprod'),
               sectionId: secId,
-              title: String(p.title || 'Section Product').trim(),
-              shortSpec: String(p.shortSpec || 'Instant access').trim(),
-              description: String(p.description || '').trim(),
-              buyWarning: String(p.buyWarning ?? '').trim(),
+              title: String(p.title || 'Section Product').trim().slice(0, 90),
+              shortSpec: String(p.shortSpec || 'Instant access').trim().slice(0, 110),
+              description: String(p.description || '').trim().slice(0, 600),
+              buyWarning: String(p.buyWarning ?? '').trim().slice(0, 320),
               buyWarningLevel: p.buyWarningLevel === 'info' ? 'info' : 'serious',
               price: Math.max(50, Number(p.price || 1500)),
-              stock: Math.max(0, Number(p.stock || 20)),
+              stock: Math.max(0, Number(p.stock ?? 20)),
               imageUrl:
                 String(p.imageUrl || '').trim() ||
                 '/src/assets/images/marketplace_digital_vault_1794869408342.jpg',
               logoUrl: String(p.logoUrl || '').trim(),
               bounceLogo: Boolean(p.bounceLogo),
-              credentialTemplate: String(p.credentialTemplate || 'ACCESS-{{KEY4}}-{{RAND4}}'),
+              credentialTemplate: String(p.credentialTemplate || 'ACCESS-{{KEY4}}-{{RAND4}}').slice(0, 160),
               active: p.active !== false,
             })),
           };
@@ -5469,19 +5565,102 @@ export class SureDealStoreDO {
 
         const adminSecMatch = pathname.match(/^\/api\/admin\/sections\/([^/]+)$/);
         if (adminSecMatch && method === 'PATCH') {
-          const scopeErr = this.requireAdminScope(currentUser, request, 'cms', 'catalog');
+          const scopeErr = this.requireAdminScope(currentUser, request, 'ai_sections', 'cms', 'catalog');
           if (scopeErr) return scopeErr;
           const id = decodeURIComponent(adminSecMatch[1]);
           const section = db.customSections.find((s) => s.id === id);
           if (!section) return errJson('Section not found', 404);
           const body = await readJsonBody(request);
-          if (typeof body.name === 'string' && body.name.trim()) section.name = body.name.trim();
-          if (typeof body.icon === 'string' && body.icon.trim()) section.icon = body.icon.trim();
-          if (typeof body.description === 'string') section.description = body.description.trim();
-          if (typeof body.badgeTag === 'string') {
-            section.badgeTag = body.badgeTag.trim().slice(0, 12);
+          if (typeof body.name === 'string' && body.name.trim()) {
+            section.name = body.name.trim().slice(0, 48);
           }
-          if (typeof body.accentColor === 'string') section.accentColor = body.accentColor.trim();
+          if (typeof body.icon === 'string' && body.icon.trim()) {
+            section.icon = sanitizeSectionIcon(body.icon, section.icon);
+          }
+          if (typeof body.description === 'string') {
+            section.description = body.description.trim().slice(0, 220);
+          }
+          if (typeof body.badgeTag === 'string') {
+            section.badgeTag = body.badgeTag.trim().toUpperCase().slice(0, 12);
+          }
+          if (typeof body.accentColor === 'string' && body.accentColor.trim()) {
+            section.accentColor = sanitizeHexColor(body.accentColor, section.accentColor || '#0077FF');
+          }
+          if (typeof body.heroBadge === 'string') {
+            section.heroBadge = body.heroBadge.trim().slice(0, 36);
+          }
+          if (typeof body.heroSubtitle === 'string') {
+            section.heroSubtitle = body.heroSubtitle.trim().slice(0, 200);
+          }
+          if (body.layoutStyle) {
+            section.layoutStyle = sanitizeLayoutStyle(body.layoutStyle, section.layoutStyle || 'grid');
+          }
+          if (typeof body.gradientFrom === 'string' && body.gradientFrom.trim()) {
+            section.gradientFrom = sanitizeHexColor(body.gradientFrom, section.gradientFrom || '#0077FF');
+          }
+          if (typeof body.gradientTo === 'string' && body.gradientTo.trim()) {
+            section.gradientTo = sanitizeHexColor(body.gradientTo, section.gradientTo || '#0EA5E9');
+          }
+          if (typeof body.ctaLabel === 'string') {
+            section.ctaLabel = body.ctaLabel.trim().slice(0, 24);
+          }
+          if (typeof body.sectionNotice === 'string') {
+            section.sectionNotice = body.sectionNotice.trim().slice(0, 280);
+          }
+          if (Array.isArray(body.highlights)) {
+            section.highlights = sanitizeHighlights(body.highlights);
+          }
+          if (Array.isArray(body.infoBlocks)) {
+            section.infoBlocks = sanitizeInfoBlocks(body.infoBlocks);
+          }
+          if (Array.isArray(body.categories)) {
+            section.categories = sanitizeCategories(body.categories);
+          }
+          if (Array.isArray(body.chatHistory)) {
+            section.chatHistory = body.chatHistory
+              .slice(-30)
+              .map((m: { role?: unknown; content?: unknown; createdAt?: unknown }) => ({
+                role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+                content: String(m.content || '').slice(0, 1500),
+                createdAt:
+                  typeof m.createdAt === 'string' && m.createdAt
+                    ? m.createdAt
+                    : new Date().toISOString(),
+              }));
+          }
+          if (Array.isArray(body.products)) {
+            const existingById = new Map(section.products.map((p) => [p.id, p]));
+            section.products = body.products
+              .slice(0, 24)
+              .map((p: Partial<CustomSectionProduct>) => {
+                const existing = p.id ? existingById.get(p.id) : undefined;
+                return {
+                  id: existing?.id || makeId('sprod'),
+                  sectionId: section.id,
+                  title: String(p.title || existing?.title || 'Section Product').trim().slice(0, 90),
+                  shortSpec: String(p.shortSpec ?? existing?.shortSpec ?? 'Instant access')
+                    .trim()
+                    .slice(0, 110),
+                  description: String(p.description ?? existing?.description ?? '').trim().slice(0, 600),
+                  buyWarning: String(p.buyWarning ?? existing?.buyWarning ?? '').trim().slice(0, 320),
+                  buyWarningLevel:
+                    p.buyWarningLevel === 'info' || p.buyWarningLevel === 'serious'
+                      ? p.buyWarningLevel
+                      : existing?.buyWarningLevel || 'serious',
+                  price: Math.max(50, Number(p.price ?? existing?.price ?? 1500)),
+                  stock: Math.max(0, Number(p.stock ?? existing?.stock ?? 20)),
+                  imageUrl:
+                    String(p.imageUrl ?? existing?.imageUrl ?? '').trim() ||
+                    '/src/assets/images/marketplace_digital_vault_1794869408342.jpg',
+                  logoUrl: String(p.logoUrl ?? existing?.logoUrl ?? '').trim(),
+                  bounceLogo: Boolean(p.bounceLogo ?? existing?.bounceLogo ?? false),
+                  credentialTemplate: String(
+                    p.credentialTemplate ?? existing?.credentialTemplate ?? 'ACCESS-{{KEY4}}-{{RAND4}}',
+                  ).slice(0, 160),
+                  active: p.active !== undefined ? Boolean(p.active) : existing?.active !== false,
+                };
+              });
+          }
           if (typeof body.defaultBuyWarning === 'string') {
             section.defaultBuyWarning = body.defaultBuyWarning.trim();
           }
@@ -5495,7 +5674,7 @@ export class SureDealStoreDO {
         }
 
         if (adminSecMatch && method === 'DELETE') {
-          const scopeErr = this.requireAdminScope(currentUser, request, 'cms', 'catalog');
+          const scopeErr = this.requireAdminScope(currentUser, request, 'ai_sections', 'cms', 'catalog');
           if (scopeErr) return scopeErr;
           const id = decodeURIComponent(adminSecMatch[1]);
           db.customSections = db.customSections.filter((s) => s.id !== id);

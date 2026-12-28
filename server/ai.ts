@@ -9,6 +9,14 @@ import {
   strictAccountNumberMatches,
   strictNameTokensMatch,
 } from '../shared/receiptForensics.ts';
+import {
+  AI_SECTION_BUILDER_SYSTEM_INSTRUCTION,
+  AI_SECTION_CHAT_RESPONSE_SCHEMA,
+  sanitizeSectionDraft,
+  type AiSectionChatResponse,
+  type AiSectionChatTurn,
+  type AiSectionDraft,
+} from '../shared/aiSectionBuilder.ts';
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -858,4 +866,98 @@ Generate:
     return fallback;
   }
 }
+
+export async function chatWithAiSectionDesigner(params: {
+  message: string;
+  history: AiSectionChatTurn[];
+  currentDraft?: Partial<AiSectionDraft> | null;
+  currencySymbol?: string;
+}): Promise<AiSectionChatResponse> {
+  const ai = getAiClient();
+  if (!ai) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured on the server. Add it in Settings → Secrets to use AI Section Studio.',
+    );
+  }
+
+  const symbol = params.currencySymbol || '₦';
+  const safeHistory = (Array.isArray(params.history) ? params.history : [])
+    .slice(-12)
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'Admin-AI' : 'Admin',
+      content: String(m.content || '').slice(0, 1200),
+    }));
+
+  const currentSnapshot = params.currentDraft
+    ? JSON.stringify(sanitizeSectionDraft(params.currentDraft as Record<string, unknown>))
+    : 'null (brand new section — design from scratch)';
+
+  const prompt = [
+    `Store currency: ${symbol} (NGN).`,
+    `Current section draft:\n${currentSnapshot}`,
+    safeHistory.length > 0
+      ? `Recent conversation:\n${safeHistory.map((h) => `${h.role}: ${h.content}`).join('\n')}`
+      : 'Recent conversation: (first message)',
+    `Admin request:\n${params.message.trim().slice(0, 2000)}`,
+    'Return JSON with "reply" and the full updated "draft" object.',
+  ].join('\n\n');
+
+  const models = [
+    { name: 'gemini-helium', thinkingLevel: 'low' as const },
+    { name: 'gemini-4-hydrogen', thinkingLevel: 'low' as const },
+  ];
+
+  let lastErr: unknown;
+  for (const modelCfg of models) {
+    try {
+      const interaction = await ai.interactions.create({
+        model: modelCfg.name,
+        input: prompt,
+        system_instruction: AI_SECTION_BUILDER_SYSTEM_INSTRUCTION,
+        generation_config: {
+          thinking_level: modelCfg.thinkingLevel,
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: AI_SECTION_CHAT_RESPONSE_SCHEMA,
+        },
+        store: false,
+      });
+
+      const rawText = (interaction.output_text || '').trim();
+      const jsonText = extractJsonFromModelText(rawText) || rawText;
+      const parsed = JSON.parse(jsonText) as {
+        reply?: unknown;
+        draft?: Record<string, unknown>;
+      };
+
+      if (!parsed || typeof parsed !== 'object' || !parsed.draft || typeof parsed.draft !== 'object') {
+        throw new Error('AI returned an incomplete section design payload.');
+      }
+
+      const sanitizedDraft = sanitizeSectionDraft(parsed.draft, params.currentDraft || undefined);
+      const reply = String(
+        parsed.reply ||
+          `I updated the "${sanitizedDraft.name}" section with ${sanitizedDraft.products.length} item(s). Review the live preview and click Save to publish!`,
+      )
+        .trim()
+        .slice(0, 900);
+
+      return {
+        reply,
+        draft: sanitizedDraft,
+        modelUsed: modelCfg.name,
+      };
+    } catch (err) {
+      lastErr = err;
+      console.error(`AI section designer error (${modelCfg.name}):`, err);
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? new Error(`AI Section Designer failed: ${lastErr.message}`)
+    : new Error('AI Section Designer failed to respond. Please try again.');
+}
+
 

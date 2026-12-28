@@ -32,6 +32,7 @@ export type AdminFeatureTab =
   | 'accounting'
   | 'catalog'
   | 'cms'
+  | 'ai_sections'
   | 'copy'
   | 'promos'
   | 'notifications'
@@ -464,6 +465,24 @@ export interface CustomSectionProduct {
   active: boolean;
 }
 
+export type CustomSectionLayoutStyle = 'grid' | 'spotlight' | 'list' | 'compact';
+
+export interface CustomSectionHighlight {
+  label: string;
+  value: string;
+}
+
+export interface CustomSectionInfoBlock {
+  title: string;
+  body: string;
+}
+
+export interface CustomSectionChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
 export interface CustomSection {
   id: string;
   name: string;
@@ -471,6 +490,17 @@ export interface CustomSection {
   description: string;
   badgeTag?: string;
   accentColor?: string;
+  heroBadge?: string;
+  heroSubtitle?: string;
+  layoutStyle?: CustomSectionLayoutStyle;
+  gradientFrom?: string;
+  gradientTo?: string;
+  ctaLabel?: string;
+  sectionNotice?: string;
+  highlights?: CustomSectionHighlight[];
+  infoBlocks?: CustomSectionInfoBlock[];
+  categories?: string[];
+  chatHistory?: CustomSectionChatMessage[];
   defaultBuyWarning?: string;
   defaultBuyWarningLevel?: 'serious' | 'info';
   aiNotes?: string;
