@@ -12,6 +12,7 @@ import {
 import {
   AI_SECTION_BUILDER_SYSTEM_INSTRUCTION,
   AI_SECTION_CHAT_RESPONSE_SCHEMA,
+  buildSmartSectionTemplateResponse,
   sanitizeSectionDraft,
   type AiSectionChatResponse,
   type AiSectionChatTurn,
@@ -19,8 +20,8 @@ import {
 } from '../shared/aiSectionBuilder.ts';
 
 function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.trim().length < 10) {
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.length < 10) {
     return null;
   }
   return new GoogleGenAI({
@@ -875,9 +876,10 @@ export async function chatWithAiSectionDesigner(params: {
 }): Promise<AiSectionChatResponse> {
   const ai = getAiClient();
   if (!ai) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add it in Settings → Secrets to use AI Section Studio.',
-    );
+    return buildSmartSectionTemplateResponse({
+      message: params.message,
+      currentDraft: params.currentDraft,
+    });
   }
 
   const symbol = params.currencySymbol || '₦';

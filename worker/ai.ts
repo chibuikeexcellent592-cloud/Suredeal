@@ -10,6 +10,7 @@ import {
 import { sha256Hex } from './crypto.ts';
 import {
   AI_SECTION_BUILDER_SYSTEM_INSTRUCTION,
+  buildSmartSectionTemplateResponse,
   sanitizeSectionDraft,
   type AiSectionChatResponse,
   type AiSectionChatTurn,
@@ -815,9 +816,10 @@ export async function chatWithAiSectionDesignerWeb(params: {
 }): Promise<AiSectionChatResponse> {
   const apiKey = (params.geminiApiKey || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.length < 10) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add it in Worker Secrets to use AI Section Studio.',
-    );
+    return buildSmartSectionTemplateResponse({
+      message: params.message,
+      currentDraft: params.currentDraft,
+    });
   }
 
   const symbol = params.currencySymbol || '₦';

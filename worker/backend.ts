@@ -84,6 +84,7 @@ export interface WorkerEnv {
   API_ORIGIN?: string;
   SESSION_SECRET?: string;
   GEMINI_API_KEY?: string;
+  GOOGLE_API_KEY?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;
   SMTP_FROM?: string;
@@ -5442,7 +5443,7 @@ export class SureDealStoreDO {
               history,
               currentDraft,
               currencySymbol: db.settings.currencySymbol,
-              geminiApiKey: this.env.GEMINI_API_KEY,
+              geminiApiKey: this.env.GEMINI_API_KEY || this.env.GOOGLE_API_KEY,
             });
             return okJson(result);
           } catch (err) {
@@ -5462,7 +5463,7 @@ export class SureDealStoreDO {
             name,
             description: String(body.description || ''),
             goal: String(body.goal || ''),
-            geminiApiKey: this.env.GEMINI_API_KEY,
+            geminiApiKey: this.env.GEMINI_API_KEY || this.env.GOOGLE_API_KEY,
           });
           return okJson({ setup });
         }

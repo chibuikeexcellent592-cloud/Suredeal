@@ -703,6 +703,14 @@ export function AdminAiSectionStudio({ data, onRefresh }: AdminAiSectionStudioPr
               </div>
             )}
 
+            {lastModel === 'built-in-template' && !sending && (
+              <div className="p-3 rounded-2xl border border-sky-200 dark:border-sky-900/70 bg-sky-50/90 dark:bg-sky-950/40 text-[11px] text-sky-800 dark:text-sky-200 leading-relaxed">
+                Using built-in template designer (works instantly without a key). For full live AI replies on Cloudflare Workers, add{' '}
+                <strong className="font-mono">GEMINI_API_KEY</strong> under{' '}
+                <strong>Workers &amp; Pages → suredeal → Settings → Variables and Secrets</strong>.
+              </div>
+            )}
+
             <div ref={chatEndRef} />
           </div>
 
