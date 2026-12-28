@@ -37,7 +37,9 @@ import { BrandNameText } from './BrandNameText';
 import { CompactFooter } from './CompactFooter';
 import { PinnedMarquee } from './PinnedMarquee';
 import { SeasonalRibbon } from './SeasonalEffects';
+import { SectionExtraTexts } from './SectionExtraTexts';
 import { SectionPinnedBanner } from './SectionPinnedBanner';
+import { SectionPopupModal } from './SectionPopupModal';
 import { SiteFooter } from './SiteFooter';
 import { UserAvatar } from './UserAvatar';
 import { WelcomeAnnouncementModal } from './WelcomeAnnouncementModal';
@@ -610,6 +612,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
             className="animate-view-enter flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-7xl w-full mx-auto space-y-5"
           >
             <SectionPinnedBanner sectionKey={activeTab} onNavigate={selectTab} />
+            <SectionExtraTexts sectionKey={activeTab} placement="top" onNavigate={selectTab} />
             {activeTab === 'overview' && <PinnedMarquee />}
             {activeTab === 'overview' && <OverviewPanel onNavigate={selectTab} />}
             {activeTab === 'orders' && <OrdersPanel onNavigate={selectTab} />}
@@ -635,7 +638,9 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
                 onOpenReferral={() => selectTab('referral')}
               />
             )}
+            <SectionExtraTexts sectionKey={activeTab} placement="bottom" onNavigate={selectTab} />
           </main>
+          <SectionExtraTexts sectionKey={activeTab} placement="footer" onNavigate={selectTab} />
           {activeTab === 'marketplace' || activeTab === 'sms' ? (
             <SiteFooter
               className="pb-28 lg:pb-0"
@@ -887,6 +892,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
       )}
 
       <WelcomeAnnouncementModal />
+      <SectionPopupModal sectionKey={activeTab} onNavigate={selectTab} />
     </div>
   );
 }

@@ -96,6 +96,10 @@ const FEATURE_META: Record<
     label: 'Pinned Section Info',
     description: 'Pin live notices, tips, warnings, or promos to any section',
   },
+  popups_texts: {
+    label: 'Popups & Texts',
+    description: 'Create custom popups & place extra text on any section or footer',
+  },
   cms: {
     label: 'Landing Studio',
     description: 'Storefront visuals, showcase & dashboard banners',

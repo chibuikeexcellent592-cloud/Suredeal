@@ -43,6 +43,10 @@ import {
   sanitizePinnedInfos,
 } from '../shared/sectionPins.ts';
 import {
+  sanitizeCustomPopups,
+  sanitizeSectionExtraTexts,
+} from '../shared/popupsAndTexts.ts';
+import {
   base64ToBytes,
   buildCredentialFromTemplateWeb,
   hashPasswordWeb,
@@ -108,6 +112,7 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'cms',
   'ai_sections',
   'pinned_info',
+  'popups_texts',
   'copy',
   'promos',
   'notifications',
@@ -6042,7 +6047,7 @@ export class SureDealStoreDO {
 
         // --- SETTINGS ---
         if (method === 'PATCH' && pathname === '/api/admin/settings') {
-          const scopeErr = this.requireAdminScope(currentUser, request, 'settings', 'cms', 'copy', 'pinned_info', 'revenue', 'catalog', 'sms_numbers', 'support', 'power_suite');
+          const scopeErr = this.requireAdminScope(currentUser, request, 'settings', 'cms', 'copy', 'pinned_info', 'popups_texts', 'revenue', 'catalog', 'sms_numbers', 'support', 'power_suite');
           if (scopeErr) return scopeErr;
           const s: PlatformSettings = db.settings;
           const body = await readJsonBody(request);
@@ -6122,6 +6127,7 @@ export class SureDealStoreDO {
                 'v2ChangelogTitle',
                 'v2ChangelogItems',
               ]),
+              popups_texts: new Set(['customPopups', 'sectionExtraTexts']),
               sms_numbers: new Set([
                 'smsPrimeLabel',
                 'smsAlternateLabel',
@@ -6746,6 +6752,12 @@ export class SureDealStoreDO {
             !Array.isArray(body.sectionPinnedInfos)
           ) {
             s.sectionPinnedInfos = sanitizePinnedInfos(body.sectionPinnedInfos);
+          }
+          if (Array.isArray(body.customPopups)) {
+            s.customPopups = sanitizeCustomPopups(body.customPopups);
+          }
+          if (Array.isArray(body.sectionExtraTexts)) {
+            s.sectionExtraTexts = sanitizeSectionExtraTexts(body.sectionExtraTexts);
           }
           if (typeof body.versionLabel === 'string') {
             const cleanVer = body.versionLabel.trim().slice(0, 16);

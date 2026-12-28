@@ -28,6 +28,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MessageSquarePlus,
   Moon,
   Package,
   PauseCircle,
@@ -97,6 +98,7 @@ import {
 import { AdminSectionCopyPanel } from './admin/AdminSectionCopyPanel';
 import { AdminAiSectionStudio } from './admin/AdminAiSectionStudio';
 import { AdminPinnedInfoPanel } from './admin/AdminPinnedInfoPanel';
+import { AdminPopupsTextsPanel } from './admin/AdminPopupsTextsPanel';
 import { downloadCsvFile } from '../lib/csvExport';
 import { SEASONAL_PRESETS, type SeasonalThemeId } from './SeasonalEffects';
 
@@ -988,6 +990,14 @@ export function AdminDashboard({
       badge: Object.values(data.settings.sectionPinnedInfos || {}).filter(
         (p) => p?.enabled && (p.title || p.message),
       ).length,
+    },
+    {
+      id: 'popups_texts',
+      label: 'Popups & Texts',
+      icon: MessageSquarePlus,
+      badge:
+        (data.settings.customPopups || []).filter((p) => p?.enabled).length +
+        (data.settings.sectionExtraTexts || []).filter((t) => t?.enabled).length,
     },
     { id: 'cms', label: 'Landing Studio', icon: Sparkles },
     { id: 'copy', label: 'Wallet & Sections Copy', icon: FileText },
@@ -5190,6 +5200,9 @@ export function AdminDashboard({
 
           {/* PINNED SECTION INFO & v2.0 RELEASE */}
           {tab === 'pinned_info' && <AdminPinnedInfoPanel data={data} onRefresh={loadAdmin} />}
+
+          {/* CUSTOM POPUPS & EXTRA SECTION TEXTS */}
+          {tab === 'popups_texts' && <AdminPopupsTextsPanel data={data} onRefresh={loadAdmin} />}
 
           {/* WALLET & SECTIONS COPY */}
           {tab === 'copy' && (

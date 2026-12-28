@@ -34,6 +34,7 @@ export type AdminFeatureTab =
   | 'cms'
   | 'ai_sections'
   | 'pinned_info'
+  | 'popups_texts'
   | 'copy'
   | 'promos'
   | 'notifications'
@@ -51,6 +52,53 @@ export interface SectionPinnedInfo {
   message: string;
   tone: SectionPinnedTone;
   dismissible?: boolean;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  updatedAt?: string;
+}
+
+export type CustomPopupVariant = 'announcement' | 'warning' | 'welcome';
+export type CustomPopupFrequency = 'always' | 'session' | 'dismiss';
+export type CustomPopupIconKey =
+  | 'sparkles'
+  | 'megaphone'
+  | 'warning'
+  | 'shield'
+  | 'message'
+  | 'send'
+  | 'bell'
+  | 'gift'
+  | 'info';
+
+export interface CustomSectionPopup {
+  id: string;
+  enabled: boolean;
+  sectionKey: string;
+  variant: CustomPopupVariant;
+  frequency: CustomPopupFrequency;
+  icon?: CustomPopupIconKey;
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  body: string;
+  primaryCtaLabel?: string;
+  primaryCtaUrl?: string;
+  secondaryCtaLabel?: string;
+  showDontShowAgain?: boolean;
+  updatedAt?: string;
+}
+
+export type SectionTextPlacement = 'top' | 'bottom' | 'footer';
+export type SectionTextStyle = 'plain' | 'card' | 'strip';
+
+export interface SectionExtraTextBlock {
+  id: string;
+  enabled: boolean;
+  sectionKey: string;
+  placement: SectionTextPlacement;
+  style: SectionTextStyle;
+  title?: string;
+  body: string;
   ctaLabel?: string;
   ctaUrl?: string;
   updatedAt?: string;
@@ -213,6 +261,8 @@ export interface PlatformSettings {
   dashboardBanners?: DashboardBannerItem[];
   sectionLabels?: Record<string, string>;
   sectionPinnedInfos?: Record<string, SectionPinnedInfo>;
+  customPopups?: CustomSectionPopup[];
+  sectionExtraTexts?: SectionExtraTextBlock[];
 
   // Version 2.0 Release Metadata & What's New
   versionLabel?: string;

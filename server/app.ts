@@ -24,6 +24,10 @@ import {
   sanitizeChangelogItems,
   sanitizePinnedInfos,
 } from '../shared/sectionPins.ts';
+import {
+  sanitizeCustomPopups,
+  sanitizeSectionExtraTexts,
+} from '../shared/popupsAndTexts.ts';
 import { sendTransactionalEmail, sendVerificationCodeEmail } from './mailer.ts';
 import { dispatchAdminPhoneAlert } from './notify.ts';
 import {
@@ -239,6 +243,7 @@ const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
   'cms',
   'ai_sections',
   'pinned_info',
+  'popups_texts',
   'copy',
   'promos',
   'notifications',
@@ -5456,7 +5461,7 @@ export function createApiApp(): express.Express {
   });
 
   // --- ADMIN PLATFORM SETTINGS (GOD-MODE GLOBAL EDITOR) ---
-  app.patch('/api/admin/settings', requireAuth, requireAdminScope('settings', 'cms', 'copy', 'pinned_info', 'revenue', 'catalog', 'sms_numbers', 'support', 'power_suite'), (req: AuthedRequest, res) => {
+  app.patch('/api/admin/settings', requireAuth, requireAdminScope('settings', 'cms', 'copy', 'pinned_info', 'popups_texts', 'revenue', 'catalog', 'sms_numbers', 'support', 'power_suite'), (req: AuthedRequest, res) => {
     const s = store.db.settings;
     const body = (req.body || {}) as Record<string, unknown>;
     const caller = req.currentUser!;
@@ -5536,6 +5541,7 @@ export function createApiApp(): express.Express {
           'v2ChangelogTitle',
           'v2ChangelogItems',
         ]),
+        popups_texts: new Set(['customPopups', 'sectionExtraTexts']),
         sms_numbers: new Set([
           'smsPrimeLabel',
           'smsAlternateLabel',
@@ -6148,6 +6154,12 @@ export function createApiApp(): express.Express {
       !Array.isArray(body.sectionPinnedInfos)
     ) {
       s.sectionPinnedInfos = sanitizePinnedInfos(body.sectionPinnedInfos);
+    }
+    if (Array.isArray(body.customPopups)) {
+      s.customPopups = sanitizeCustomPopups(body.customPopups);
+    }
+    if (Array.isArray(body.sectionExtraTexts)) {
+      s.sectionExtraTexts = sanitizeSectionExtraTexts(body.sectionExtraTexts);
     }
     if (typeof body.versionLabel === 'string') {
       const cleanVer = body.versionLabel.trim().slice(0, 16);

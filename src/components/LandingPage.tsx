@@ -22,7 +22,9 @@ import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
 import { SafeImage } from './SafeImage';
 import { SeasonalRibbon } from './SeasonalEffects';
+import { SectionExtraTexts } from './SectionExtraTexts';
 import { SectionPinnedBanner } from './SectionPinnedBanner';
+import { SectionPopupModal } from './SectionPopupModal';
 import { SiteFooter } from './SiteFooter';
 import { applyFlashSaleDiscount, isFlashSaleActive } from '../../shared/pricing';
 
@@ -493,6 +495,11 @@ export function LandingPage({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3 empty:hidden">
           <SectionPinnedBanner
             sectionKey="landing"
+            onNavigate={() => onEnterWorkspace()}
+          />
+          <SectionExtraTexts
+            sectionKey="landing"
+            placement="top"
             onNavigate={() => onEnterWorkspace()}
           />
         </div>
@@ -1079,9 +1086,21 @@ export function LandingPage({
             </div>
           </div>
         </section>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-6 empty:hidden">
+          <SectionExtraTexts
+            sectionKey="landing"
+            placement="bottom"
+            onNavigate={() => onEnterWorkspace()}
+          />
+        </div>
       </main>
 
       <div id="footer-contact">
+        <SectionExtraTexts
+          sectionKey="landing"
+          placement="footer"
+          onNavigate={() => onEnterWorkspace()}
+        />
         <SiteFooter
           className="pb-16 sm:pb-0"
           onAuth={onNavigateAuth}
@@ -1095,6 +1114,7 @@ export function LandingPage({
           }}
         />
       </div>
+      <SectionPopupModal sectionKey="landing" onNavigate={() => onEnterWorkspace()} />
     </div>
   );
 }
