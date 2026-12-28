@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  ArrowDown,
+  ArrowUp,
   Check,
   Eye,
   EyeOff,
+  GripVertical,
   Info,
   LayoutGrid,
   List,
@@ -24,6 +29,11 @@ import { getSectionIconComponent } from '../../lib/sectionIcons';
 import {
   ALLOWED_LAYOUT_STYLES,
   ALLOWED_SECTION_ICONS,
+  DEFAULT_SECTION_APPEARANCE,
+  DEFAULT_SECTION_BLOCK_ORDER,
+  sanitizeAppearance,
+  sanitizeBlockOrder,
+  sanitizeHiddenBlocks,
   type AiSectionChatResponse,
   type AiSectionChatTurn,
   type AiSectionDraft,
@@ -31,6 +41,8 @@ import {
 } from '../../../shared/aiSectionBuilder';
 import type {
   CustomSection,
+  CustomSectionAppearance,
+  CustomSectionBlockType,
   CustomSectionChatMessage,
   CustomSectionLayoutStyle,
 } from '../../types';
@@ -59,10 +71,18 @@ const LAYOUT_META: Record<
   CustomSectionLayoutStyle,
   { label: string; desc: string }
 > = {
-  grid: { label: 'Grid', desc: 'Classic 3-column cards' },
+  grid: { label: 'Grid', desc: 'Classic card grid' },
   spotlight: { label: 'Spotlight', desc: 'Featured hero card + grid' },
   list: { label: 'List', desc: 'Wide rows with full copy' },
   compact: { label: 'Compact', desc: 'Fast-scan dense grid' },
+};
+
+const BLOCK_LABELS: Record<CustomSectionBlockType, string> = {
+  hero: 'Hero Banner',
+  notice: 'Notice Strip',
+  categories: 'Category Filter',
+  products: 'Products / Items',
+  infoBlocks: 'FAQ & Info Blocks',
 };
 
 function createEmptyDraft(): AiSectionDraft {
@@ -82,6 +102,9 @@ function createEmptyDraft(): AiSectionDraft {
     highlights: [],
     infoBlocks: [],
     categories: [],
+    blockOrder: [...DEFAULT_SECTION_BLOCK_ORDER],
+    hiddenBlocks: [],
+    appearance: { ...DEFAULT_SECTION_APPEARANCE },
     defaultBuyWarning: '',
     defaultBuyWarningLevel: 'serious',
     aiNotes: '',
@@ -107,6 +130,9 @@ function sectionToDraft(section: CustomSection): AiSectionDraft {
     highlights: Array.isArray(section.highlights) ? section.highlights.map((h) => ({ ...h })) : [],
     infoBlocks: Array.isArray(section.infoBlocks) ? section.infoBlocks.map((b) => ({ ...b })) : [],
     categories: Array.isArray(section.categories) ? [...section.categories] : [],
+    blockOrder: sanitizeBlockOrder(section.blockOrder),
+    hiddenBlocks: sanitizeHiddenBlocks(section.hiddenBlocks),
+    appearance: sanitizeAppearance(section.appearance),
     defaultBuyWarning: section.defaultBuyWarning || '',
     defaultBuyWarningLevel: section.defaultBuyWarningLevel || 'serious',
     aiNotes: section.aiNotes || '',
@@ -160,6 +186,10 @@ export function AdminAiSectionStudio({ data, onRefresh }: AdminAiSectionStudioPr
   const [mobilePane, setMobilePane] = useState<'chat' | 'preview'>('chat');
   const [previewCategory, setPreviewCategory] = useState<string>('All');
   const [categoryInput, setCategoryInput] = useState('');
+  const [draggingBlock, setDraggingBlock] = useState<CustomSectionBlockType | null>(null);
+  const [dragOverBlock, setDragOverBlock] = useState<CustomSectionBlockType | null>(null);
+  const [draggingProdIdx, setDraggingProdIdx] = useState<number | null>(null);
+  const [dragOverProdIdx, setDragOverProdIdx] = useState<number | null>(null);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -203,6 +233,67 @@ export function AdminAiSectionStudio({ data, onRefresh }: AdminAiSectionStudioPr
 
   const updateDraft = <K extends keyof AiSectionDraft>(key: K, value: AiSectionDraft[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
+    setDirty(true);
+  };
+
+  const blockOrder = useMemo(
+    () => sanitizeBlockOrder(draft.blockOrder),
+    [draft.blockOrder],
+  );
+  const hiddenBlocks = useMemo(
+    () => sanitizeHiddenBlocks(draft.hiddenBlocks),
+    [draft.hiddenBlocks],
+  );
+  const hiddenSet = useMemo(() => new Set(hiddenBlocks), [hiddenBlocks]);
+  const appearance = useMemo(
+    () => sanitizeAppearance(draft.appearance),
+    [draft.appearance],
+  );
+
+  const updateAppearance = (patch: Partial<CustomSectionAppearance>) => {
+    setDraft((prev) => ({
+      ...prev,
+      appearance: { ...sanitizeAppearance(prev.appearance), ...patch },
+    }));
+    setDirty(true);
+  };
+
+  const reorderBlocks = (source: CustomSectionBlockType, target: CustomSectionBlockType) => {
+    if (source === target) return;
+    const next = [...blockOrder];
+    const fromIdx = next.indexOf(source);
+    const toIdx = next.indexOf(target);
+    if (fromIdx === -1 || toIdx === -1) return;
+    next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, source);
+    updateDraft('blockOrder', next);
+  };
+
+  const moveBlock = (blockKey: CustomSectionBlockType, dir: -1 | 1) => {
+    const next = [...blockOrder];
+    const idx = next.indexOf(blockKey);
+    const targetIdx = idx + dir;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= next.length) return;
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    updateDraft('blockOrder', next);
+  };
+
+  const toggleBlockVisibility = (blockKey: CustomSectionBlockType) => {
+    const next = hiddenSet.has(blockKey)
+      ? hiddenBlocks.filter((b) => b !== blockKey)
+      : [...hiddenBlocks, blockKey];
+    updateDraft('hiddenBlocks', next);
+  };
+
+  const reorderProducts = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+    setDraft((prev) => {
+      const next = [...prev.products];
+      if (fromIdx >= next.length || toIdx >= next.length) return prev;
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, products: next };
+    });
     setDirty(true);
   };
 
@@ -409,7 +500,7 @@ export function AdminAiSectionStudio({ data, onRefresh }: AdminAiSectionStudioPr
                 AI Section Studio
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                Chat with the designer to create new storefront sections, pick layouts & colors, and populate starter items tailored to what the section does.
+                Drag and drop blocks &amp; cards to control how this section appears, style corners and colors live, or chat with AI to generate and refine content.
               </p>
             </div>
           </div>
@@ -782,8 +873,8 @@ export function AdminAiSectionStudio({ data, onRefresh }: AdminAiSectionStudioPr
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                <Eye className="w-3.5 h-3.5" />
-                Storefront Preview
+                <GripVertical className="w-3.5 h-3.5" />
+                Drag &amp; Drop Builder
               </button>
               <button
                 type="button"
@@ -823,280 +914,652 @@ export function AdminAiSectionStudio({ data, onRefresh }: AdminAiSectionStudioPr
             </div>
           </div>
 
-          {rightTab === 'preview' ? (
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-slate-50/70 dark:bg-slate-950/40">
-              {/* Hero Banner */}
-              <div
-                style={heroGradientStyle}
-                className="rounded-2xl p-5 sm:p-6 text-white shadow-sm space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-2 max-w-xl">
-                    <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-bold text-white/90">
-                      <DraftIcon className="w-4 h-4" />
-                      <span>{draft.heroBadge || 'Featured Section'}</span>
-                      {draft.badgeTag && (
-                        <span className="ml-1 px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
-                          {draft.badgeTag}
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="font-display text-2xl font-extrabold leading-tight">
-                      {draft.name || 'New Section'}
-                    </h2>
-                    {(draft.heroSubtitle || draft.description) && (
-                      <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
-                        {draft.heroSubtitle || draft.description}
-                      </p>
-                    )}
-                  </div>
-                </div>
+          {rightTab === 'preview' ? (() => {
+            const cardRadiusClass =
+              appearance.cardRadius === '2xl'
+                ? 'rounded-[28px]'
+                : appearance.cardRadius === 'md'
+                  ? 'rounded-xl'
+                  : 'rounded-2xl';
+            const btnShapeClass =
+              appearance.buttonStyle === 'pill' ? 'rounded-full' : 'rounded-xl';
+            const gridColsClass =
+              draft.layoutStyle === 'compact'
+                ? appearance.gridColumns === 2
+                  ? 'grid grid-cols-2 gap-2.5'
+                  : appearance.gridColumns === 4
+                    ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
+                    : 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'
+                : appearance.gridColumns === 2
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5'
+                  : appearance.gridColumns === 4
+                    ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3'
+                    : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5';
 
-                {draft.highlights.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/20">
-                    {draft.highlights.map((h, i) => (
-                      <div key={i} className="bg-white/15 backdrop-blur-xs rounded-xl px-3 py-2">
-                        <p className="text-[10px] uppercase tracking-wider text-white/80 font-semibold">
-                          {h.label}
-                        </p>
-                        <p className="text-xs sm:text-sm font-extrabold text-white mt-0.5 truncate">
-                          {h.value}
-                        </p>
-                      </div>
+            const renderDraggableShell = (
+              blockKey: CustomSectionBlockType,
+              idx: number,
+              content: React.ReactNode,
+            ) => {
+              const isHidden = hiddenSet.has(blockKey);
+              if (isHidden) return null;
+              const isOver = dragOverBlock === blockKey && draggingBlock !== blockKey;
+              return (
+                <div
+                  key={blockKey}
+                  draggable
+                  onDragStart={(e) => {
+                    // Do not start block drag when dragging an inner product card
+                    if ((e.target as HTMLElement)?.closest?.('[data-prod-card="1"]')) return;
+                    setDraggingBlock(blockKey);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', `block:${blockKey}`);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggingBlock || draggingBlock === blockKey) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    setDragOverBlock(blockKey);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverBlock === blockKey) setDragOverBlock(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (draggingBlock && draggingBlock !== blockKey) {
+                      reorderBlocks(draggingBlock, blockKey);
+                    }
+                    setDraggingBlock(null);
+                    setDragOverBlock(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingBlock(null);
+                    setDragOverBlock(null);
+                  }}
+                  className={`group relative rounded-2xl transition-all ${
+                    isOver
+                      ? 'ring-2 ring-dashed ring-blue-500 ring-offset-2 dark:ring-offset-slate-900 scale-[1.01]'
+                      : draggingBlock === blockKey
+                        ? 'opacity-50'
+                        : ''
+                  }`}
+                >
+                  {/* Drag Handle Bar */}
+                  <div className="mb-1.5 flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 text-[10px] font-bold text-slate-500">
+                    <span className="inline-flex items-center gap-1.5 cursor-grab active:cursor-grabbing select-none">
+                      <GripVertical className="w-3.5 h-3.5 text-blue-600" />
+                      <span className="uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        {BLOCK_LABELS[blockKey]}
+                      </span>
+                      <span className="hidden sm:inline font-normal text-slate-400">
+                        · drag to reorder
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveBlock(blockKey, -1)}
+                        className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                        title="Move up"
+                        aria-label={`Move ${BLOCK_LABELS[blockKey]} up`}
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === blockOrder.length - 1}
+                        onClick={() => moveBlock(blockKey, 1)}
+                        className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                        title="Move down"
+                        aria-label={`Move ${BLOCK_LABELS[blockKey]} down`}
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleBlockVisibility(blockKey)}
+                        className="p-1 rounded-md hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 cursor-pointer"
+                        title="Hide block"
+                        aria-label={`Hide ${BLOCK_LABELS[blockKey]}`}
+                      >
+                        <EyeOff className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  {content}
+                </div>
+              );
+            };
+
+            const renderProductCardProps = (globalIdx: number) => ({
+              'data-prod-card': '1',
+              draggable: true,
+              onDragStart: (e: React.DragEvent) => {
+                e.stopPropagation();
+                setDraggingBlock(null);
+                setDraggingProdIdx(globalIdx);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', `prod:${globalIdx}`);
+              },
+              onDragOver: (e: React.DragEvent) => {
+                if (draggingProdIdx === null || draggingProdIdx === globalIdx) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setDragOverProdIdx(globalIdx);
+              },
+              onDrop: (e: React.DragEvent) => {
+                if (draggingProdIdx === null) return;
+                e.preventDefault();
+                e.stopPropagation();
+                reorderProducts(draggingProdIdx, globalIdx);
+                setDraggingProdIdx(null);
+                setDragOverProdIdx(null);
+              },
+              onDragEnd: () => {
+                setDraggingProdIdx(null);
+                setDragOverProdIdx(null);
+              },
+            });
+
+            const heroClasses =
+              appearance.heroStyle === 'soft'
+                ? 'bg-gradient-to-b from-blue-50 via-sky-50/60 to-white dark:from-blue-950/45 dark:via-slate-900 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 text-slate-900 dark:text-white'
+                : appearance.heroStyle === 'minimal'
+                  ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white'
+                  : 'text-white';
+            const heroDarkText =
+              appearance.heroStyle === 'soft' || appearance.heroStyle === 'minimal';
+
+            return (
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70 dark:bg-slate-950/40">
+                {/* Visual Appearance Bar */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 space-y-2.5 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      Appearance Controls
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateDraft('blockOrder', [...DEFAULT_SECTION_BLOCK_ORDER]);
+                        updateDraft('hiddenBlocks', []);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reset Order
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    {/* Hero Style */}
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                      {(['gradient', 'soft', 'minimal'] as const).map((hs) => (
+                        <button
+                          key={hs}
+                          type="button"
+                          onClick={() => updateAppearance({ heroStyle: hs })}
+                          className={`px-2 py-1 rounded-md font-bold capitalize cursor-pointer ${
+                            appearance.heroStyle === hs
+                              ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-2xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {hs}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Alignment */}
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => updateAppearance({ cardAlign: 'left' })}
+                        className={`p-1 rounded-md cursor-pointer ${
+                          appearance.cardAlign === 'left'
+                            ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-2xs'
+                            : 'text-slate-500'
+                        }`}
+                        title="Align left"
+                      >
+                        <AlignLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateAppearance({ cardAlign: 'center' })}
+                        className={`p-1 rounded-md cursor-pointer ${
+                          appearance.cardAlign === 'center'
+                            ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-2xs'
+                            : 'text-slate-500'
+                        }`}
+                        title="Align center"
+                      >
+                        <AlignCenter className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Corners */}
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                      {([['md', 'Crisp'], ['xl', 'Rounded'], ['2xl', 'Soft']] as const).map(([r, label]) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => updateAppearance({ cardRadius: r })}
+                          className={`px-2 py-1 rounded-md font-bold cursor-pointer ${
+                            appearance.cardRadius === r
+                              ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-2xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Button Style */}
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                      {(['solid', 'soft', 'pill'] as const).map((bs) => (
+                        <button
+                          key={bs}
+                          type="button"
+                          onClick={() => updateAppearance({ buttonStyle: bs })}
+                          className={`px-2 py-1 rounded-md font-bold capitalize cursor-pointer ${
+                            appearance.buttonStyle === bs
+                              ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-2xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {bs}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Grid Columns */}
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                      {([2, 3, 4] as const).map((col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => updateAppearance({ gridColumns: col })}
+                          className={`px-2 py-1 rounded-md font-bold cursor-pointer ${
+                            appearance.gridColumns === col
+                              ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-2xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {col}×
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Toggles */}
+                    {(
+                      [
+                        ['showHeroBadge', 'Badge'],
+                        ['showHighlights', 'Highlights'],
+                        ['showStock', 'Stock'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => updateAppearance({ [key]: !appearance[key] })}
+                        className={`px-2 py-1 rounded-lg border font-bold cursor-pointer ${
+                          appearance[key]
+                            ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-sky-300'
+                            : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {label}
+                      </button>
                     ))}
                   </div>
-                )}
-              </div>
 
-              {/* Optional Notice Strip */}
-              {draft.sectionNotice && (
-                <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200">
-                  <Info
-                    className="w-4 h-4 shrink-0 mt-0.5"
-                    style={{ color: draft.accentColor || '#0077FF' }}
-                  />
-                  <p className="leading-relaxed">{draft.sectionNotice}</p>
-                </div>
-              )}
-
-              {/* Optional Categories Filter */}
-              {draft.categories.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {['All', ...draft.categories].map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setPreviewCategory(cat)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
-                        previewCategory === cat
-                          ? 'text-white border-transparent shadow-2xs'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                      }`}
-                      style={
-                        previewCategory === cat
-                          ? { backgroundColor: draft.accentColor || '#0077FF' }
-                          : undefined
-                      }
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Products Preview by Layout Style */}
-              {previewProducts.length === 0 ? (
-                <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-10 text-center space-y-2">
-                  <DraftIcon className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
-                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                    No items yet
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Chat with the AI designer on the left to automatically generate starter products, or switch to Fine-Tune Details to add them manually.
-                  </p>
-                </div>
-              ) : draft.layoutStyle === 'spotlight' ? (
-                <div className="space-y-4">
-                  {/* Spotlight First Card */}
-                  {(() => {
-                    const first = previewProducts[0];
-                    return (
-                      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-                        <div className="space-y-2 min-w-0">
-                          <span
-                            className="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-md text-white"
-                            style={{ backgroundColor: draft.accentColor || '#0077FF' }}
-                          >
-                            Top Pick · {first.stock} left
-                          </span>
-                          <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                            {first.title}
-                          </h3>
-                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                            {first.description || first.shortSpec}
-                          </p>
-                        </div>
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-3 shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
-                          <span
-                            className="font-display text-2xl font-extrabold tabular-nums"
-                            style={{ color: draft.accentColor || '#0077FF' }}
-                          >
-                            {formatNaira(first.price, symbol)}
-                          </span>
-                          <span
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white"
-                            style={{ backgroundColor: draft.accentColor || '#0077FF' }}
-                          >
-                            <Zap className="w-3.5 h-3.5" />
-                            {draft.ctaLabel || 'Buy Now'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {previewProducts.length > 1 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {previewProducts.slice(1).map((p, i) => (
-                        <div
-                          key={p.id || `sp-${i}`}
-                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3"
+                  {/* Hidden Blocks Restore Strip */}
+                  {hiddenBlocks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">
+                        Hidden:
+                      </span>
+                      {hiddenBlocks.map((bk) => (
+                        <button
+                          key={bk}
+                          type="button"
+                          onClick={() => toggleBlockVisibility(bk)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 hover:text-blue-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
                         >
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-bold uppercase text-slate-400">
-                              {p.stock} left
-                            </p>
-                            <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
-                              {p.title}
-                            </h4>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                              {p.shortSpec}
-                            </p>
-                          </div>
-                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                            <span
-                              className="font-display text-base font-extrabold tabular-nums"
-                              style={{ color: draft.accentColor || '#0077FF' }}
-                            >
-                              {formatNaira(p.price, symbol)}
-                            </span>
-                            <span className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                              {draft.ctaLabel || 'Buy Now'}
-                            </span>
-                          </div>
-                        </div>
+                          <Plus className="w-2.5 h-2.5" />
+                          Show {BLOCK_LABELS[bk]}
+                        </button>
                       ))}
                     </div>
                   )}
                 </div>
-              ) : draft.layoutStyle === 'list' ? (
-                <div className="space-y-3">
-                  {previewProducts.map((p, i) => (
-                    <div
-                      key={p.id || `ls-${i}`}
-                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                            {p.title}
-                          </h4>
-                          <span className="text-[10px] font-bold text-slate-400 uppercase">
-                            {p.stock} left
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
-                          {p.description || p.shortSpec}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0 justify-between sm:justify-end">
-                        <span
-                          className="font-display text-base sm:text-lg font-extrabold tabular-nums"
-                          style={{ color: draft.accentColor || '#0077FF' }}
-                        >
-                          {formatNaira(p.price, symbol)}
-                        </span>
-                        <span
-                          className="px-3.5 py-2 rounded-xl text-xs font-bold text-white"
-                          style={{ backgroundColor: draft.accentColor || '#0077FF' }}
-                        >
-                          {draft.ctaLabel || 'Buy Now'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div
-                  className={
-                    draft.layoutStyle === 'compact'
-                      ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'
-                      : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5'
-                  }
-                >
-                  {previewProducts.map((p, i) => (
-                    <div
-                      key={p.id || `gr-${i}`}
-                      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col justify-between gap-2.5 ${
-                        draft.layoutStyle === 'compact' ? 'p-3' : 'p-4'
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <p className="text-[10px] font-bold uppercase text-slate-400">
-                          {p.stock} left
-                        </p>
-                        <h4
-                          className={`font-display font-bold text-slate-900 dark:text-white line-clamp-2 ${
-                            draft.layoutStyle === 'compact' ? 'text-xs' : 'text-sm'
-                          }`}
-                        >
-                          {p.title}
-                        </h4>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                          {p.shortSpec}
-                        </p>
-                      </div>
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <span
-                          className={`font-display font-extrabold tabular-nums ${
-                            draft.layoutStyle === 'compact' ? 'text-sm' : 'text-base'
-                          }`}
-                          style={{ color: draft.accentColor || '#0077FF' }}
-                        >
-                          {formatNaira(p.price, symbol)}
-                        </span>
-                        <span
-                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white shrink-0"
-                          style={{ backgroundColor: draft.accentColor || '#0077FF' }}
-                        >
-                          {draft.ctaLabel || 'Buy'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
 
-              {/* Info / FAQ Blocks */}
-              {draft.infoBlocks.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {draft.infoBlocks.map((block, i) => (
-                    <div
-                      key={i}
-                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-1"
-                    >
-                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {block.title}
-                      </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        {block.body}
-                      </p>
-                    </div>
-                  ))}
+                {/* Ordered Draggable Blocks */}
+                <div className="space-y-4">
+                  {blockOrder.map((blockKey, bIdx) => {
+                    if (blockKey === 'hero') {
+                      return renderDraggableShell(
+                        'hero',
+                        bIdx,
+                        <div
+                          style={appearance.heroStyle === 'gradient' ? heroGradientStyle : undefined}
+                          className={`${cardRadiusClass} p-5 sm:p-6 shadow-sm space-y-4 ${heroClasses}`}
+                        >
+                          <div className={appearance.cardAlign === 'center' ? 'text-center' : ''}>
+                            <div className="space-y-2 max-w-xl mx-auto">
+                              {appearance.showHeroBadge && (
+                                <div
+                                  className={`inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-bold ${
+                                    heroDarkText ? 'text-blue-600 dark:text-sky-400' : 'text-white/90'
+                                  }`}
+                                >
+                                  <DraftIcon className="w-4 h-4" />
+                                  <span>{draft.heroBadge || 'Featured Section'}</span>
+                                  {draft.badgeTag && (
+                                    <span
+                                      className={`ml-1 px-1.5 py-0.5 rounded text-[10px] ${
+                                        heroDarkText ? 'bg-blue-100 dark:bg-blue-950/70' : 'bg-white/20'
+                                      }`}
+                                    >
+                                      {draft.badgeTag}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              <h2 className="font-display text-2xl font-extrabold leading-tight">
+                                {draft.name || 'New Section'}
+                              </h2>
+                              {(draft.heroSubtitle || draft.description) && (
+                                <p
+                                  className={`text-xs sm:text-sm leading-relaxed ${
+                                    heroDarkText ? 'text-slate-600 dark:text-slate-300' : 'text-white/90'
+                                  }`}
+                                >
+                                  {draft.heroSubtitle || draft.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {appearance.showHighlights && draft.highlights.length > 0 && (
+                            <div
+                              className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t ${
+                                heroDarkText ? 'border-slate-200 dark:border-slate-800' : 'border-white/20'
+                              }`}
+                            >
+                              {draft.highlights.map((h, i) => (
+                                <div
+                                  key={i}
+                                  className={`rounded-xl px-3 py-2 ${
+                                    heroDarkText
+                                      ? 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700'
+                                      : 'bg-white/15 backdrop-blur-xs'
+                                  }`}
+                                >
+                                  <p
+                                    className={`text-[10px] uppercase tracking-wider font-semibold ${
+                                      heroDarkText ? 'text-slate-500' : 'text-white/80'
+                                    }`}
+                                  >
+                                    {h.label}
+                                  </p>
+                                  <p
+                                    className={`text-xs sm:text-sm font-extrabold mt-0.5 truncate ${
+                                      heroDarkText ? 'text-slate-900 dark:text-white' : 'text-white'
+                                    }`}
+                                  >
+                                    {h.value}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>,
+                      );
+                    }
+
+                    if (blockKey === 'notice') {
+                      if (!draft.sectionNotice) {
+                        return renderDraggableShell(
+                          'notice',
+                          bIdx,
+                          <div className="p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-400 text-center">
+                            Notice Strip (empty — add text in Fine-Tune Details or hide)
+                          </div>,
+                        );
+                      }
+                      return renderDraggableShell(
+                        'notice',
+                        bIdx,
+                        <div
+                          className={`flex items-start gap-2.5 p-3.5 ${cardRadiusClass} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200`}
+                        >
+                          <Info
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                            style={{ color: draft.accentColor || '#0077FF' }}
+                          />
+                          <p className="leading-relaxed">{draft.sectionNotice}</p>
+                        </div>,
+                      );
+                    }
+
+                    if (blockKey === 'categories') {
+                      if (draft.categories.length === 0) {
+                        return renderDraggableShell(
+                          'categories',
+                          bIdx,
+                          <div className="p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-400 text-center">
+                            Category Filter (no tags yet — add tags in Fine-Tune Details or hide)
+                          </div>,
+                        );
+                      }
+                      return renderDraggableShell(
+                        'categories',
+                        bIdx,
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                          {['All', ...draft.categories].map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setPreviewCategory(cat)}
+                              className={`px-3 py-1.5 ${btnShapeClass} text-xs font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+                                previewCategory === cat
+                                  ? 'text-white border-transparent shadow-2xs'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                              style={
+                                previewCategory === cat
+                                  ? { backgroundColor: draft.accentColor || '#0077FF' }
+                                  : undefined
+                              }
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>,
+                      );
+                    }
+
+                    if (blockKey === 'products') {
+                      return renderDraggableShell(
+                        'products',
+                        bIdx,
+                        previewProducts.length === 0 ? (
+                          <div
+                            className={`bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 ${cardRadiusClass} p-10 text-center space-y-2`}
+                          >
+                            <DraftIcon className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
+                            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                              No items yet
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Chat with the AI designer on the left or switch to Fine-Tune Details to add items.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <p className="text-[10px] font-semibold text-slate-400 px-1">
+                              Tip: Drag any item card below to reorder how customers see it.
+                            </p>
+                            <div
+                              className={
+                                draft.layoutStyle === 'list'
+                                  ? 'space-y-2.5'
+                                  : draft.layoutStyle === 'spotlight'
+                                    ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                                    : gridColsClass
+                              }
+                            >
+                              {previewProducts.map((p, i) => {
+                                const realIdx = draft.products.indexOf(p);
+                                const safeIdx = realIdx >= 0 ? realIdx : i;
+                                const isCardOver =
+                                  dragOverProdIdx === safeIdx && draggingProdIdx !== safeIdx;
+                                const isSpotlightFirst =
+                                  draft.layoutStyle === 'spotlight' && i === 0;
+                                return (
+                                  <div
+                                    key={p.id || `card-${safeIdx}`}
+                                    {...renderProductCardProps(safeIdx)}
+                                    className={`bg-white dark:bg-slate-900 border ${cardRadiusClass} cursor-grab active:cursor-grabbing transition-all flex ${
+                                      draft.layoutStyle === 'list'
+                                        ? 'flex-col sm:flex-row sm:items-center justify-between gap-3 p-4'
+                                        : `flex-col justify-between gap-2.5 ${
+                                            draft.layoutStyle === 'compact' ? 'p-3' : 'p-4'
+                                          }`
+                                    } ${isSpotlightFirst ? 'sm:col-span-2' : ''} ${
+                                      appearance.cardAlign === 'center' &&
+                                      draft.layoutStyle !== 'list'
+                                        ? 'text-center'
+                                        : ''
+                                    } ${
+                                      isCardOver
+                                        ? 'border-blue-500 ring-2 ring-dashed ring-blue-400 scale-[1.01]'
+                                        : draggingProdIdx === safeIdx
+                                          ? 'opacity-45 border-slate-300'
+                                          : 'border-slate-200 dark:border-slate-800 hover:border-blue-300'
+                                    }`}
+                                  >
+                                    <div className="space-y-1 min-w-0">
+                                      <div
+                                        className={`flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-400 ${
+                                          appearance.cardAlign === 'center' &&
+                                          draft.layoutStyle !== 'list'
+                                            ? 'justify-center'
+                                            : ''
+                                        }`}
+                                      >
+                                        <GripVertical className="w-3 h-3 text-slate-300 shrink-0" />
+                                        {isSpotlightFirst && (
+                                          <span
+                                            className="px-1.5 py-0.5 rounded text-white text-[9px]"
+                                            style={{ backgroundColor: draft.accentColor || '#0077FF' }}
+                                          >
+                                            Spotlight
+                                          </span>
+                                        )}
+                                        {appearance.showStock && <span>{p.stock} left</span>}
+                                      </div>
+                                      <h4
+                                        className={`font-display font-bold text-slate-900 dark:text-white line-clamp-2 ${
+                                          draft.layoutStyle === 'compact' ? 'text-xs' : 'text-sm'
+                                        }`}
+                                      >
+                                        {p.title}
+                                      </h4>
+                                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                                        {p.shortSpec}
+                                      </p>
+                                    </div>
+                                    <div
+                                      className={`flex gap-2 ${
+                                        draft.layoutStyle === 'list'
+                                          ? 'items-center shrink-0'
+                                          : `pt-2 border-t border-slate-100 dark:border-slate-800 ${
+                                              appearance.cardAlign === 'center'
+                                                ? 'flex-col items-center'
+                                                : 'items-center justify-between'
+                                            }`
+                                      }`}
+                                    >
+                                      <span
+                                        className={`font-display font-extrabold tabular-nums ${
+                                          draft.layoutStyle === 'compact' ? 'text-sm' : 'text-base'
+                                        }`}
+                                        style={{ color: draft.accentColor || '#0077FF' }}
+                                      >
+                                        {formatNaira(p.price, symbol)}
+                                      </span>
+                                      <span
+                                        className={`${
+                                          appearance.cardAlign === 'center' &&
+                                          draft.layoutStyle !== 'list'
+                                            ? 'w-full py-2'
+                                            : 'px-3 py-1.5'
+                                        } ${btnShapeClass} text-[10px] font-bold text-center shrink-0 flex items-center justify-center gap-1 ${
+                                          appearance.buttonStyle === 'soft'
+                                            ? 'bg-sky-100 text-blue-700'
+                                            : 'text-white'
+                                        }`}
+                                        style={
+                                          appearance.buttonStyle === 'soft'
+                                            ? undefined
+                                            : { backgroundColor: draft.accentColor || '#0077FF' }
+                                        }
+                                      >
+                                        <Zap className="w-3 h-3" />
+                                        {draft.ctaLabel || 'Buy Now'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ),
+                      );
+                    }
+
+                    if (blockKey === 'infoBlocks') {
+                      if (draft.infoBlocks.length === 0) {
+                        return renderDraggableShell(
+                          'infoBlocks',
+                          bIdx,
+                          <div className="p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-400 text-center">
+                            FAQ &amp; Info Blocks (empty — ask AI to add FAQs or hide)
+                          </div>,
+                        );
+                      }
+                      return renderDraggableShell(
+                        'infoBlocks',
+                        bIdx,
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {draft.infoBlocks.map((block, i) => (
+                            <div
+                              key={i}
+                              className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} p-4 space-y-1`}
+                            >
+                              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                                {block.title}
+                              </p>
+                              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                                {block.body}
+                              </p>
+                            </div>
+                          ))}
+                        </div>,
+                      );
+                    }
+
+                    return null;
+                  })}
                 </div>
-              )}
-            </div>
-          ) : (
+              </div>
+            );
+          })() : (
             /* FINE-TUNE DETAILS TAB */
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
               {/* Identity & Copy */}

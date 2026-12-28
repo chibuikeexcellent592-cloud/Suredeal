@@ -1,4 +1,6 @@
 import type {
+  CustomSectionAppearance,
+  CustomSectionBlockType,
   CustomSectionHighlight,
   CustomSectionInfoBlock,
   CustomSectionLayoutStyle,
@@ -32,6 +34,25 @@ export const ALLOWED_LAYOUT_STYLES: CustomSectionLayoutStyle[] = [
   'compact',
 ];
 
+export const DEFAULT_SECTION_BLOCK_ORDER: CustomSectionBlockType[] = [
+  'hero',
+  'notice',
+  'categories',
+  'products',
+  'infoBlocks',
+];
+
+export const DEFAULT_SECTION_APPEARANCE: Required<CustomSectionAppearance> = {
+  heroStyle: 'gradient',
+  cardAlign: 'left',
+  cardRadius: 'xl',
+  buttonStyle: 'solid',
+  gridColumns: 3,
+  showHeroBadge: true,
+  showStock: true,
+  showHighlights: true,
+};
+
 export interface AiSectionDraftProduct {
   id?: string;
   title: string;
@@ -64,6 +85,9 @@ export interface AiSectionDraft {
   highlights: CustomSectionHighlight[];
   infoBlocks: CustomSectionInfoBlock[];
   categories: string[];
+  blockOrder?: CustomSectionBlockType[];
+  hiddenBlocks?: CustomSectionBlockType[];
+  appearance?: CustomSectionAppearance;
   defaultBuyWarning: string;
   defaultBuyWarningLevel: 'serious' | 'info';
   aiNotes: string;
@@ -150,6 +174,76 @@ export function sanitizeCategories(value: unknown): string[] {
   return out;
 }
 
+export function sanitizeBlockOrder(value: unknown): CustomSectionBlockType[] {
+  const allowed = new Set<CustomSectionBlockType>(DEFAULT_SECTION_BLOCK_ORDER);
+  if (!Array.isArray(value)) return [...DEFAULT_SECTION_BLOCK_ORDER];
+  const seen = new Set<CustomSectionBlockType>();
+  const out: CustomSectionBlockType[] = [];
+  for (const raw of value) {
+    const key = String(raw || '').trim() as CustomSectionBlockType;
+    if (allowed.has(key) && !seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+  }
+  for (const def of DEFAULT_SECTION_BLOCK_ORDER) {
+    if (!seen.has(def)) out.push(def);
+  }
+  return out;
+}
+
+export function sanitizeHiddenBlocks(value: unknown): CustomSectionBlockType[] {
+  const allowed = new Set<CustomSectionBlockType>(DEFAULT_SECTION_BLOCK_ORDER);
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<CustomSectionBlockType>();
+  const out: CustomSectionBlockType[] = [];
+  for (const raw of value) {
+    const key = String(raw || '').trim() as CustomSectionBlockType;
+    if (allowed.has(key) && !seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+  }
+  return out;
+}
+
+export function sanitizeAppearance(
+  value: unknown,
+  fallback?: CustomSectionAppearance,
+): Required<CustomSectionAppearance> {
+  const obj = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const fb = fallback || {};
+  const heroStyle = obj.heroStyle === 'soft' || obj.heroStyle === 'minimal' || obj.heroStyle === 'gradient'
+    ? obj.heroStyle
+    : fb.heroStyle || 'gradient';
+  const cardAlign = obj.cardAlign === 'center' || obj.cardAlign === 'left'
+    ? obj.cardAlign
+    : fb.cardAlign || 'left';
+  const cardRadius = obj.cardRadius === 'md' || obj.cardRadius === 'xl' || obj.cardRadius === '2xl'
+    ? obj.cardRadius
+    : fb.cardRadius || 'xl';
+  const buttonStyle = obj.buttonStyle === 'soft' || obj.buttonStyle === 'pill' || obj.buttonStyle === 'solid'
+    ? obj.buttonStyle
+    : fb.buttonStyle || 'solid';
+  const colsNum = Number(obj.gridColumns);
+  const gridColumns: 2 | 3 | 4 =
+    colsNum === 2 || colsNum === 3 || colsNum === 4
+      ? colsNum
+      : fb.gridColumns === 2 || fb.gridColumns === 3 || fb.gridColumns === 4
+        ? fb.gridColumns
+        : 3;
+  return {
+    heroStyle,
+    cardAlign,
+    cardRadius,
+    buttonStyle,
+    gridColumns,
+    showHeroBadge: typeof obj.showHeroBadge === 'boolean' ? obj.showHeroBadge : fb.showHeroBadge !== false,
+    showStock: typeof obj.showStock === 'boolean' ? obj.showStock : fb.showStock !== false,
+    showHighlights: typeof obj.showHighlights === 'boolean' ? obj.showHighlights : fb.showHighlights !== false,
+  };
+}
+
 export function sanitizeSectionDraft(
   raw: Record<string, unknown>,
   fallback?: Partial<AiSectionDraft>,
@@ -208,6 +302,15 @@ export function sanitizeSectionDraft(
       raw.categories !== undefined
         ? sanitizeCategories(raw.categories)
         : sanitizeCategories(fallback?.categories),
+    blockOrder:
+      raw.blockOrder !== undefined
+        ? sanitizeBlockOrder(raw.blockOrder)
+        : sanitizeBlockOrder(fallback?.blockOrder),
+    hiddenBlocks:
+      raw.hiddenBlocks !== undefined
+        ? sanitizeHiddenBlocks(raw.hiddenBlocks)
+        : sanitizeHiddenBlocks(fallback?.hiddenBlocks),
+    appearance: sanitizeAppearance(raw.appearance, fallback?.appearance),
     defaultBuyWarning: String(raw.defaultBuyWarning ?? fallback?.defaultBuyWarning ?? '')
       .trim()
       .slice(0, 320),

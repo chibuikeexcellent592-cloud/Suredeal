@@ -28,8 +28,11 @@ import {
   verifyMoniepointReceiptWithAiWeb,
 } from './ai.ts';
 import {
+  sanitizeAppearance,
+  sanitizeBlockOrder,
   sanitizeCategories,
   sanitizeHexColor,
+  sanitizeHiddenBlocks,
   sanitizeHighlights,
   sanitizeInfoBlocks,
   sanitizeLayoutStyle,
@@ -5522,6 +5525,16 @@ export class SureDealStoreDO {
             categories: Array.isArray(body.categories)
               ? sanitizeCategories(body.categories)
               : undefined,
+            blockOrder: Array.isArray(body.blockOrder)
+              ? sanitizeBlockOrder(body.blockOrder)
+              : undefined,
+            hiddenBlocks: Array.isArray(body.hiddenBlocks)
+              ? sanitizeHiddenBlocks(body.hiddenBlocks)
+              : undefined,
+            appearance:
+              body.appearance && typeof body.appearance === 'object'
+                ? sanitizeAppearance(body.appearance)
+                : undefined,
             chatHistory:
               rawChat.length > 0
                 ? rawChat.slice(-30).map((m: { role?: unknown; content?: unknown; createdAt?: unknown }) => ({
@@ -5621,6 +5634,15 @@ export class SureDealStoreDO {
           }
           if (Array.isArray(body.categories)) {
             section.categories = sanitizeCategories(body.categories);
+          }
+          if (Array.isArray(body.blockOrder)) {
+            section.blockOrder = sanitizeBlockOrder(body.blockOrder);
+          }
+          if (Array.isArray(body.hiddenBlocks)) {
+            section.hiddenBlocks = sanitizeHiddenBlocks(body.hiddenBlocks);
+          }
+          if (body.appearance && typeof body.appearance === 'object') {
+            section.appearance = sanitizeAppearance(body.appearance, section.appearance);
           }
           if (Array.isArray(body.chatHistory)) {
             section.chatHistory = body.chatHistory

@@ -504,6 +504,24 @@ export interface CustomSectionChatMessage {
   createdAt: string;
 }
 
+export type CustomSectionBlockType =
+  | 'hero'
+  | 'notice'
+  | 'categories'
+  | 'products'
+  | 'infoBlocks';
+
+export interface CustomSectionAppearance {
+  heroStyle?: 'gradient' | 'soft' | 'minimal';
+  cardAlign?: 'left' | 'center';
+  cardRadius?: 'md' | 'xl' | '2xl';
+  buttonStyle?: 'solid' | 'soft' | 'pill';
+  gridColumns?: 2 | 3 | 4;
+  showHeroBadge?: boolean;
+  showStock?: boolean;
+  showHighlights?: boolean;
+}
+
 export interface CustomSection {
   id: string;
   name: string;
@@ -521,6 +539,9 @@ export interface CustomSection {
   highlights?: CustomSectionHighlight[];
   infoBlocks?: CustomSectionInfoBlock[];
   categories?: string[];
+  blockOrder?: CustomSectionBlockType[];
+  hiddenBlocks?: CustomSectionBlockType[];
+  appearance?: CustomSectionAppearance;
   chatHistory?: CustomSectionChatMessage[];
   defaultBuyWarning?: string;
   defaultBuyWarningLevel?: 'serious' | 'info';

@@ -7,10 +7,14 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Gift,
+  Headphones,
   History,
   Info,
   KeyRound,
+  Lock,
   MessageSquare,
+  PackageCheck,
   Phone,
   Plus,
   ShieldCheck,
@@ -19,9 +23,11 @@ import {
   TrendingUp,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch, formatNaira } from '../../lib/api';
+import { getSectionIconComponent } from '../../lib/sectionIcons';
 import { DEFAULT_V2_CHANGELOG_ITEMS } from '../../../shared/sectionPins';
 import type { NotificationItem, TutorialItem, WalletTransaction } from '../../types';
 
@@ -393,10 +399,57 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
         </div>
       )}
 
+      {/* ultimatetechapp-inspired Quick Services Hub Grid */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[26px] p-4 sm:p-5 shadow-2xs space-y-3.5">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <h2 className="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+            All Digital Services
+          </h2>
+          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400">
+            Instant Access
+          </span>
+        </div>
+        <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+          {[
+            { id: 'marketplace', label: 'Accounts', icon: ShoppingBag, tone: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400' },
+            { id: 'sms', label: 'Numbers', icon: Phone, tone: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' },
+            { id: 'boosting', label: 'Boosting', icon: TrendingUp, tone: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400' },
+            { id: 'orders', label: 'Orders', icon: PackageCheck, tone: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400' },
+            { id: 'wallet', label: 'Fund Wallet', icon: Wallet, tone: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400' },
+            { id: 'referral', label: 'Refer & Earn', icon: Gift, tone: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' },
+            { id: 'tutorials', label: 'Guides', icon: BookOpen, tone: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400' },
+            { id: 'support', label: 'Support', icon: Headphones, tone: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' },
+          ].map((svc) => {
+            const SvcIcon = svc.icon;
+            return (
+              <button
+                key={svc.id}
+                type="button"
+                onClick={() => onNavigate(svc.id)}
+                className="flex flex-col items-center gap-1.5 p-2.5 rounded-2xl hover:bg-blue-50/60 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group"
+              >
+                <span className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-105 ${svc.tone}`}>
+                  <SvcIcon className="w-5 h-5" />
+                </span>
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight text-center">
+                  {svc.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 4 Soft-Tinted Centered Rounded Service Cards (IMG_7298 layout in SureDeal blue palette) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {horizontalKpis.map((item) => {
           const Icon = item.icon;
+          const previewThumbs =
+            item.tab === 'marketplace'
+              ? (catalog?.marketplaceListings || [])
+                  .filter((l) => l.imageUrl?.trim())
+                  .slice(0, 3)
+              : [];
           return (
             <div
               key={item.label}
@@ -421,6 +474,27 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm mx-auto">
                   {item.subtitle}
                 </p>
+
+                {previewThumbs.length > 0 && (
+                  <div className="flex items-center justify-center gap-2.5 pt-1">
+                    {previewThumbs.map((listing) => (
+                      <button
+                        key={listing.id}
+                        type="button"
+                        onClick={() => onNavigate('marketplace')}
+                        className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl overflow-hidden border border-blue-100 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xs hover:scale-105 transition-transform cursor-pointer shrink-0"
+                        title={listing.title}
+                      >
+                        <SafeImage
+                          src={listing.imageUrl}
+                          alt={listing.title}
+                          fallbackTitle={listing.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3 pt-1">
@@ -443,6 +517,135 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
             </div>
           );
         })}
+      </div>
+
+      {/* Live Admin-Created Custom Sections Showcase (ultimatetechapp card style) */}
+      {(catalog?.customSections || []).filter((s) => s.active !== false).length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {(catalog?.customSections || [])
+            .filter((s) => s.active !== false)
+            .slice(0, 4)
+            .map((sec) => {
+              const SecIcon = getSectionIconComponent(sec.icon);
+              const thumbs = (sec.products || [])
+                .filter((p) => p.active !== false && p.imageUrl?.trim())
+                .slice(0, 3);
+              return (
+                <div
+                  key={sec.id}
+                  className="rounded-[28px] p-6 sm:p-7 border border-blue-200/80 dark:border-blue-800/60 bg-gradient-to-b from-sky-50/90 via-blue-50/35 to-white dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900 shadow-2xs flex flex-col justify-between gap-4 text-center"
+                >
+                  <div className="space-y-4">
+                    <div className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-blue-100/90 dark:bg-blue-950/70 text-blue-600 dark:text-sky-400 shadow-xs">
+                      <SecIcon className="w-7 h-7" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-left">
+                      <h3 className="font-display text-base sm:text-lg font-extrabold tracking-tight uppercase text-blue-700 dark:text-sky-300 leading-tight truncate">
+                        {sec.name}
+                      </h3>
+                      <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                        {sec.badgeTag || `${(sec.products || []).length} ITEMS`}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm mx-auto line-clamp-2">
+                      {sec.heroSubtitle || sec.description}
+                    </p>
+                    {thumbs.length > 0 && (
+                      <div className="flex items-center justify-center gap-2.5 pt-1">
+                        {thumbs.map((p) => (
+                          <div
+                            key={p.id}
+                            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border border-blue-100 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xs shrink-0"
+                          >
+                            <SafeImage
+                              src={p.imageUrl}
+                              alt={p.title}
+                              fallbackTitle={p.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`section:${sec.id}`)}
+                      className="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+                    >
+                      Explore {sec.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('orders')}
+                      className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer mx-auto"
+                    >
+                      <span>My orders</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      )}
+
+      {/* How It Works & Trust Protection Strip (cloned from ultimatetechapp.com structure in blue) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[24px] p-5 space-y-3.5 shadow-2xs">
+          <h2 className="font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+            How It Works
+          </h2>
+          <div className="space-y-3">
+            {[
+              { step: '1', title: 'Fund Your Wallet', desc: 'Deposit securely into your account balance in seconds.' },
+              { step: '2', title: 'Choose Any Service', desc: 'Accounts, virtual OTP numbers, social boost, or custom packs.' },
+              { step: '3', title: 'Instant Delivery', desc: 'Copy or download credentials anytime inside your Orders list.' },
+            ].map((s) => (
+              <div key={s.step} className="flex items-start gap-3">
+                <span className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                  {s.step}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                    {s.title}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                    {s.desc}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 grid grid-cols-2 gap-3">
+          {[
+            { icon: Zap, title: 'Instant Delivery', desc: 'Automated access straight to your Orders tab right after checkout.' },
+            { icon: ShieldCheck, title: 'Refund Protection', desc: 'Non-delivery protection backed by fast wallet refunds after review.' },
+            { icon: Lock, title: 'Encrypted Payments', desc: 'Protected wallet transactions and verified receipt screening.' },
+            { icon: Headphones, title: '24/7 Live Help Desk', desc: 'Dedicated team support via Help Desk and WhatsApp whenever needed.' },
+          ].map((trust) => {
+            const TIcon = trust.icon;
+            return (
+              <div
+                key={trust.title}
+                className="rounded-[24px] p-4 sm:p-5 border border-blue-100 dark:border-slate-800 bg-gradient-to-b from-blue-50/50 to-white dark:from-blue-950/20 dark:to-slate-900 flex flex-col gap-2 shadow-2xs"
+              >
+                <span className="w-9 h-9 rounded-xl bg-blue-100/90 dark:bg-blue-950/70 text-blue-600 dark:text-sky-400 flex items-center justify-center">
+                  <TIcon className="w-4 h-4" />
+                </span>
+                <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                  {trust.title}
+                </p>
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {trust.desc}
+                </p>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Main Split: Recent Ledger + Announcements & Tutorials */}

@@ -10,8 +10,11 @@ import {
   verifyMoniepointReceiptWithAi,
 } from './ai.ts';
 import {
+  sanitizeAppearance,
+  sanitizeBlockOrder,
   sanitizeCategories,
   sanitizeHexColor,
+  sanitizeHiddenBlocks,
   sanitizeHighlights,
   sanitizeInfoBlocks,
   sanitizeLayoutStyle,
@@ -4908,6 +4911,16 @@ export function createApiApp(): express.Express {
         categories: Array.isArray(req.body?.categories)
           ? sanitizeCategories(req.body.categories)
           : undefined,
+        blockOrder: Array.isArray(req.body?.blockOrder)
+          ? sanitizeBlockOrder(req.body.blockOrder)
+          : undefined,
+        hiddenBlocks: Array.isArray(req.body?.hiddenBlocks)
+          ? sanitizeHiddenBlocks(req.body.hiddenBlocks)
+          : undefined,
+        appearance:
+          req.body?.appearance && typeof req.body.appearance === 'object'
+            ? sanitizeAppearance(req.body.appearance)
+            : undefined,
         chatHistory:
           rawChat.length > 0
             ? rawChat.slice(-30).map((m: { role?: unknown; content?: unknown; createdAt?: unknown }) => ({
@@ -5010,6 +5023,15 @@ export function createApiApp(): express.Express {
       }
       if (Array.isArray(req.body?.categories)) {
         section.categories = sanitizeCategories(req.body.categories);
+      }
+      if (Array.isArray(req.body?.blockOrder)) {
+        section.blockOrder = sanitizeBlockOrder(req.body.blockOrder);
+      }
+      if (Array.isArray(req.body?.hiddenBlocks)) {
+        section.hiddenBlocks = sanitizeHiddenBlocks(req.body.hiddenBlocks);
+      }
+      if (req.body?.appearance && typeof req.body.appearance === 'object') {
+        section.appearance = sanitizeAppearance(req.body.appearance, section.appearance);
       }
       if (Array.isArray(req.body?.chatHistory)) {
         section.chatHistory = req.body.chatHistory

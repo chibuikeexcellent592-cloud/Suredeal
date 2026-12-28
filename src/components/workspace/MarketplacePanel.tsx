@@ -1507,6 +1507,61 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
   const highlights = Array.isArray(section.highlights) ? section.highlights : [];
   const infoBlocks = Array.isArray(section.infoBlocks) ? section.infoBlocks : [];
   const categories = Array.isArray(section.categories) ? section.categories : [];
+  const blockOrder: Array<'hero' | 'notice' | 'categories' | 'products' | 'infoBlocks'> = (() => {
+    const allowed: Array<'hero' | 'notice' | 'categories' | 'products' | 'infoBlocks'> = [
+      'hero',
+      'notice',
+      'categories',
+      'products',
+      'infoBlocks',
+    ];
+    const incoming = Array.isArray(section.blockOrder) ? section.blockOrder : [];
+    const seen = new Set<string>();
+    const out: Array<'hero' | 'notice' | 'categories' | 'products' | 'infoBlocks'> = [];
+    for (const b of incoming) {
+      if (allowed.includes(b) && !seen.has(b)) {
+        seen.add(b);
+        out.push(b);
+      }
+    }
+    for (const def of allowed) {
+      if (!seen.has(def)) out.push(def);
+    }
+    return out;
+  })();
+  const hiddenSet = new Set(Array.isArray(section.hiddenBlocks) ? section.hiddenBlocks : []);
+  const appCfg = {
+    heroStyle: section.appearance?.heroStyle || 'gradient',
+    cardAlign: section.appearance?.cardAlign || 'left',
+    cardRadius: section.appearance?.cardRadius || 'xl',
+    buttonStyle: section.appearance?.buttonStyle || 'solid',
+    gridColumns: section.appearance?.gridColumns || 3,
+    showHeroBadge: section.appearance?.showHeroBadge !== false,
+    showStock: section.appearance?.showStock !== false,
+    showHighlights: section.appearance?.showHighlights !== false,
+  };
+  const cardRadiusClass =
+    appCfg.cardRadius === '2xl'
+      ? 'rounded-[28px]'
+      : appCfg.cardRadius === 'md'
+        ? 'rounded-xl'
+        : 'rounded-2xl';
+  const btnShapeClass =
+    appCfg.buttonStyle === 'pill'
+      ? 'rounded-full'
+      : 'rounded-xl';
+  const gridColsClass =
+    layoutStyle === 'compact'
+      ? appCfg.gridColumns === 2
+        ? 'grid grid-cols-2 gap-2.5 sm:gap-3'
+        : appCfg.gridColumns === 4
+          ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3'
+          : 'grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3'
+      : appCfg.gridColumns === 2
+        ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4'
+        : appCfg.gridColumns === 4
+          ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4'
+          : 'grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4';
   const visibleProducts =
     activeCategory === 'All'
       ? section.products
@@ -1521,71 +1576,124 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
           return matched.length > 0 ? matched : section.products;
         })();
 
-  return (
-    <div className="space-y-6">
-      <div
-        className={`rounded-2xl p-5 sm:p-6 text-white shadow-sm space-y-4 ${
-          hasCustomGradient ? '' : 'bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500'
-        }`}
-        style={
-          hasCustomGradient
-            ? {
-                background: `linear-gradient(135deg, ${section.gradientFrom}, ${section.gradientTo})`,
-              }
-            : undefined
-        }
-      >
-        <div>
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-bold text-white/90">
-            <SectionIcon className="w-4 h-4" />
-            <span>{section.heroBadge || 'Featured Section'}</span>
-            {section.badgeTag && (
-              <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
-                {section.badgeTag}
-              </span>
+  const renderBlock = (blockKey: 'hero' | 'notice' | 'categories' | 'products' | 'infoBlocks') => {
+    if (hiddenSet.has(blockKey)) return null;
+
+    if (blockKey === 'hero') {
+      const heroClasses =
+        appCfg.heroStyle === 'soft'
+          ? 'bg-gradient-to-b from-blue-50 via-sky-50/60 to-white dark:from-blue-950/45 dark:via-slate-900 dark:to-slate-900 border border-blue-200/80 dark:border-blue-800/60 text-slate-900 dark:text-white'
+          : appCfg.heroStyle === 'minimal'
+            ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white'
+            : hasCustomGradient
+              ? 'text-white'
+              : 'bg-gradient-to-r from-blue-600 via-blue-500 to-sky-500 text-white';
+      const isDarkText = appCfg.heroStyle === 'soft' || appCfg.heroStyle === 'minimal';
+
+      return (
+        <div
+          key="hero"
+          className={`${cardRadiusClass} p-5 sm:p-6 shadow-sm space-y-4 ${heroClasses}`}
+          style={
+            appCfg.heroStyle === 'gradient' && hasCustomGradient
+              ? {
+                  background: `linear-gradient(135deg, ${section.gradientFrom}, ${section.gradientTo})`,
+                }
+              : undefined
+          }
+        >
+          <div className={appCfg.cardAlign === 'center' ? 'text-center' : ''}>
+            {appCfg.showHeroBadge && (
+              <div
+                className={`inline-flex items-center gap-2 text-xs uppercase tracking-wider font-bold ${
+                  isDarkText ? 'text-blue-600 dark:text-sky-400' : 'text-white/90'
+                }`}
+              >
+                <SectionIcon className="w-4 h-4" />
+                <span>{section.heroBadge || 'Featured Section'}</span>
+                {section.badgeTag && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] ${
+                      isDarkText ? 'bg-blue-100 dark:bg-blue-950/70' : 'bg-white/20'
+                    }`}
+                  >
+                    {section.badgeTag}
+                  </span>
+                )}
+              </div>
+            )}
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-1">
+              {section.name}
+            </h1>
+            {(section.heroSubtitle || section.description) && (
+              <p
+                className={`text-sm mt-1 max-w-2xl leading-relaxed ${
+                  appCfg.cardAlign === 'center' ? 'mx-auto' : ''
+                } ${isDarkText ? 'text-slate-600 dark:text-slate-300' : 'text-white/90'}`}
+              >
+                {section.heroSubtitle || section.description}
+              </p>
             )}
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-1">
-            {section.name}
-          </h1>
-          {(section.heroSubtitle || section.description) && (
-            <p className="text-sm text-white/90 mt-1 max-w-2xl leading-relaxed">
-              {section.heroSubtitle || section.description}
-            </p>
+
+          {appCfg.showHighlights && highlights.length > 0 && (
+            <div
+              className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t ${
+                isDarkText ? 'border-slate-200 dark:border-slate-800' : 'border-white/20'
+              }`}
+            >
+              {highlights.map((h, i) => (
+                <div
+                  key={i}
+                  className={`rounded-xl px-3 py-2 ${
+                    isDarkText
+                      ? 'bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700'
+                      : 'bg-white/15 backdrop-blur-xs'
+                  }`}
+                >
+                  <p
+                    className={`text-[10px] uppercase tracking-wider font-semibold ${
+                      isDarkText ? 'text-slate-500 dark:text-slate-400' : 'text-white/80'
+                    }`}
+                  >
+                    {h.label}
+                  </p>
+                  <p
+                    className={`text-xs sm:text-sm font-extrabold mt-0.5 truncate ${
+                      isDarkText ? 'text-slate-900 dark:text-white' : 'text-white'
+                    }`}
+                  >
+                    {h.value}
+                  </p>
+                </div>
+              ))}
+            </div>
           )}
         </div>
+      );
+    }
 
-        {highlights.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-white/20">
-            {highlights.map((h, i) => (
-              <div key={i} className="bg-white/15 backdrop-blur-xs rounded-xl px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-white/80 font-semibold">
-                  {h.label}
-                </p>
-                <p className="text-xs sm:text-sm font-extrabold text-white mt-0.5 truncate">
-                  {h.value}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {section.sectionNotice && (
-        <div className="flex items-start gap-2.5 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200 shadow-2xs">
+    if (blockKey === 'notice' && section.sectionNotice) {
+      return (
+        <div
+          key="notice"
+          className={`flex items-start gap-2.5 p-4 ${cardRadiusClass} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-200 shadow-2xs`}
+        >
           <Info className="w-4 h-4 shrink-0 mt-0.5" style={{ color: accentColor }} />
           <p className="leading-relaxed">{section.sectionNotice}</p>
         </div>
-      )}
+      );
+    }
 
-      {categories.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+    if (blockKey === 'categories' && categories.length > 0) {
+      return (
+        <div key="categories" className="flex items-center gap-2 overflow-x-auto pb-1">
           {['All', ...categories].map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setActiveCategory(cat)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 ${btnShapeClass} text-xs font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
                 activeCategory === cat
                   ? 'text-white border-transparent shadow-2xs'
                   : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-blue-400'
@@ -1596,224 +1704,267 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
             </button>
           ))}
         </div>
-      )}
+      );
+    }
 
-      {visibleProducts.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-500">
-          No active products in this section yet.
-        </div>
-      ) : layoutStyle === 'spotlight' ? (
-        <div className="space-y-4">
-          {(() => {
-            const first = visibleProducts[0];
-            const firstFlash = applyFlashSaleDiscount(first.price, catalog?.settings, 'marketplace');
-            return (
-              <article
-                onClick={() => setSelectedProd(first)}
-                className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all grid grid-cols-1 md:grid-cols-12"
+    if (blockKey === 'products') {
+      if (visibleProducts.length === 0) {
+        return (
+          <div
+            key="products"
+            className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} p-10 text-center text-sm text-slate-500`}
+          >
+            No active products in this section yet.
+          </div>
+        );
+      }
+
+      if (layoutStyle === 'spotlight') {
+        const first = visibleProducts[0];
+        const firstFlash = applyFlashSaleDiscount(first.price, catalog?.settings, 'marketplace');
+        return (
+          <div key="products" className="space-y-4">
+            <article
+              onClick={() => setSelectedProd(first)}
+              className={`interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} overflow-hidden cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all grid grid-cols-1 md:grid-cols-12`}
+            >
+              <div className="md:col-span-5">
+                <ProductCoverBanner
+                  title={first.title}
+                  imageUrl={first.imageUrl}
+                  variant="page"
+                />
+              </div>
+              <div
+                className={`md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4 ${
+                  appCfg.cardAlign === 'center' ? 'text-center items-center' : ''
+                }`}
               >
-                <div className="md:col-span-5">
-                  <ProductCoverBanner
-                    title={first.title}
-                    imageUrl={first.imageUrl}
-                    variant="page"
-                  />
-                </div>
-                <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
-                  <div className="space-y-2.5">
-                    <span
-                      className="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider text-white"
-                      style={{ backgroundColor: accentColor }}
-                    >
-                      Spotlight · {first.stock} left
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <ProductInlineLogo
-                        title={first.title}
-                        logoUrl={first.logoUrl}
-                        bounceLogo={first.bounceLogo}
-                        size="md"
-                      />
-                      <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
-                        {first.title}
-                      </h3>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                      {first.description || first.shortSpec}
-                    </p>
-                  </div>
-                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-baseline gap-2">
-                      <span
-                        className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums"
-                        style={{ color: accentColor }}
-                      >
-                        {formatNaira(firstFlash.finalAmount, symbol)}
-                      </span>
-                      {firstFlash.active && firstFlash.finalAmount < first.price && (
-                        <span className="text-xs line-through text-slate-400 tabular-nums">
-                          {formatNaira(first.price, symbol)}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={first.stock <= 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedProd(first);
-                      }}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-xs disabled:opacity-50 cursor-pointer"
-                      style={{ backgroundColor: accentColor }}
-                    >
-                      <Zap className="w-4 h-4" />
-                      {ctaLabel}
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })()}
-
-          {visibleProducts.length > 1 && (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {visibleProducts.slice(1).map((prod) => {
-                const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
-                return (
-                  <article
-                    key={prod.id}
-                    onClick={() => setSelectedProd(prod)}
-                    className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
+                <div className="space-y-2.5">
+                  <span
+                    className="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider text-white"
+                    style={{ backgroundColor: accentColor }}
                   >
-                    <ProductCoverBanner
-                      title={prod.title}
-                      imageUrl={prod.imageUrl}
-                      variant="medium"
+                    Spotlight{appCfg.showStock ? ` · ${first.stock} left` : ''}
+                  </span>
+                  <div
+                    className={`flex items-center gap-3 ${
+                      appCfg.cardAlign === 'center' ? 'justify-center' : ''
+                    }`}
+                  >
+                    <ProductInlineLogo
+                      title={first.title}
+                      logoUrl={first.logoUrl}
+                      bounceLogo={first.bounceLogo}
+                      size="md"
                     />
-                    <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
-                      <div>
-                        <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
-                          {section.name} · {prod.stock} left
-                        </p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <ProductInlineLogo
-                            title={prod.title}
-                            logoUrl={prod.logoUrl}
-                            bounceLogo={prod.bounceLogo}
-                          />
-                          <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 dark:text-white min-w-0 line-clamp-2">
-                            {prod.title}
-                          </h3>
-                        </div>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
-                          {prod.shortSpec}
-                        </p>
-                      </div>
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <span
-                          className="font-display text-sm sm:text-base font-extrabold tabular-nums"
-                          style={{ color: accentColor }}
-                        >
-                          {formatNaira(flash.finalAmount, symbol)}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={prod.stock <= 0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedProd(prod);
-                          }}
-                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white shrink-0 cursor-pointer disabled:opacity-40"
-                          style={{ backgroundColor: accentColor }}
-                        >
-                          {ctaLabel}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      ) : layoutStyle === 'list' ? (
-        <div className="space-y-3">
-          {visibleProducts.map((prod) => {
-            const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
-            return (
-              <article
-                key={prod.id}
-                onClick={() => setSelectedProd(prod)}
-                className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <ProductInlineLogo
-                    title={prod.title}
-                    logoUrl={prod.logoUrl}
-                    bounceLogo={prod.bounceLogo}
-                    size="md"
-                  />
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                        {prod.title}
-                      </h3>
-                      <span className="text-[10px] font-bold uppercase text-slate-400">
-                        {prod.stock} left
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
-                      {prod.description || prod.shortSpec}
-                    </p>
+                    <h3 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                      {first.title}
+                    </h3>
                   </div>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
+                    {first.description || first.shortSpec}
+                  </p>
                 </div>
-                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
-                  <div className="flex items-baseline gap-1.5">
+                <div className="w-full pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-baseline gap-2">
                     <span
-                      className="font-display text-lg font-extrabold tabular-nums"
+                      className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums"
                       style={{ color: accentColor }}
                     >
-                      {formatNaira(flash.finalAmount, symbol)}
+                      {formatNaira(firstFlash.finalAmount, symbol)}
                     </span>
-                    {flash.active && flash.finalAmount < prod.price && (
-                      <span className="text-[11px] line-through text-slate-400 tabular-nums">
-                        {formatNaira(prod.price, symbol)}
+                    {firstFlash.active && firstFlash.finalAmount < first.price && (
+                      <span className="text-xs line-through text-slate-400 tabular-nums">
+                        {formatNaira(first.price, symbol)}
                       </span>
                     )}
                   </div>
                   <button
                     type="button"
-                    disabled={prod.stock <= 0}
+                    disabled={first.stock <= 0}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSelectedProd(prod);
+                      setSelectedProd(first);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-40"
-                    style={{ backgroundColor: accentColor }}
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 ${btnShapeClass} text-xs sm:text-sm font-bold shadow-xs disabled:opacity-50 cursor-pointer ${
+                      appCfg.buttonStyle === 'soft' ? 'bg-blue-50 text-blue-700' : 'text-white'
+                    }`}
+                    style={
+                      appCfg.buttonStyle === 'soft' ? undefined : { backgroundColor: accentColor }
+                    }
                   >
-                    <Zap className="w-3.5 h-3.5" />
+                    <Zap className="w-4 h-4" />
                     {ctaLabel}
                   </button>
                 </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div
-          className={
-            layoutStyle === 'compact'
-              ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3'
-              : 'grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4'
-          }
-        >
+              </div>
+            </article>
+
+            {visibleProducts.length > 1 && (
+              <div className={gridColsClass}>
+                {visibleProducts.slice(1).map((prod) => {
+                  const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
+                  return (
+                    <article
+                      key={prod.id}
+                      onClick={() => setSelectedProd(prod)}
+                      className={`interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all ${
+                        appCfg.cardAlign === 'center' ? 'text-center' : ''
+                      }`}
+                    >
+                      <ProductCoverBanner
+                        title={prod.title}
+                        imageUrl={prod.imageUrl}
+                        variant="medium"
+                      />
+                      <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
+                        <div>
+                          {appCfg.showStock && (
+                            <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
+                              {section.name} · {prod.stock} left
+                            </p>
+                          )}
+                          <div
+                            className={`flex items-center gap-2 mt-1 ${
+                              appCfg.cardAlign === 'center' ? 'justify-center' : ''
+                            }`}
+                          >
+                            <ProductInlineLogo
+                              title={prod.title}
+                              logoUrl={prod.logoUrl}
+                              bounceLogo={prod.bounceLogo}
+                            />
+                            <h3 className="font-display text-xs sm:text-sm font-bold text-slate-900 dark:text-white min-w-0 line-clamp-2">
+                              {prod.title}
+                            </h3>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
+                            {prod.shortSpec}
+                          </p>
+                        </div>
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <span
+                            className="font-display text-sm sm:text-base font-extrabold tabular-nums"
+                            style={{ color: accentColor }}
+                          >
+                            {formatNaira(flash.finalAmount, symbol)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={prod.stock <= 0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedProd(prod);
+                            }}
+                            className={`px-2.5 py-1 ${btnShapeClass} text-[10px] font-bold shrink-0 cursor-pointer disabled:opacity-40 ${
+                              appCfg.buttonStyle === 'soft'
+                                ? 'bg-blue-50 text-blue-700'
+                                : 'text-white'
+                            }`}
+                            style={
+                              appCfg.buttonStyle === 'soft'
+                                ? undefined
+                                : { backgroundColor: accentColor }
+                            }
+                          >
+                            {ctaLabel}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (layoutStyle === 'list') {
+        return (
+          <div key="products" className="space-y-3">
+            {visibleProducts.map((prod) => {
+              const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
+              return (
+                <article
+                  key={prod.id}
+                  onClick={() => setSelectedProd(prod)}
+                  className={`interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all`}
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <ProductInlineLogo
+                      title={prod.title}
+                      logoUrl={prod.logoUrl}
+                      bounceLogo={prod.bounceLogo}
+                      size="md"
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                          {prod.title}
+                        </h3>
+                        {appCfg.showStock && (
+                          <span className="text-[10px] font-bold uppercase text-slate-400">
+                            {prod.stock} left
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                        {prod.description || prod.shortSpec}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
+                    <div className="flex items-baseline gap-1.5">
+                      <span
+                        className="font-display text-lg font-extrabold tabular-nums"
+                        style={{ color: accentColor }}
+                      >
+                        {formatNaira(flash.finalAmount, symbol)}
+                      </span>
+                      {flash.active && flash.finalAmount < prod.price && (
+                        <span className="text-[11px] line-through text-slate-400 tabular-nums">
+                          {formatNaira(prod.price, symbol)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={prod.stock <= 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedProd(prod);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 ${btnShapeClass} text-xs font-bold cursor-pointer disabled:opacity-40 ${
+                        appCfg.buttonStyle === 'soft' ? 'bg-blue-50 text-blue-700' : 'text-white'
+                      }`}
+                      style={
+                        appCfg.buttonStyle === 'soft' ? undefined : { backgroundColor: accentColor }
+                      }
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      {ctaLabel}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        );
+      }
+
+      return (
+        <div key="products" className={gridColsClass}>
           {visibleProducts.map((prod) => {
             const flash = applyFlashSaleDiscount(prod.price, catalog?.settings, 'marketplace');
             return (
               <article
                 key={prod.id}
                 onClick={() => setSelectedProd(prod)}
-                className="interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all"
+                className={`interactive-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} overflow-hidden flex flex-col cursor-pointer hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 transition-all ${
+                  appCfg.cardAlign === 'center' ? 'text-center' : ''
+                }`}
               >
                 {layoutStyle !== 'compact' && (
                   <ProductCoverBanner
@@ -1822,12 +1973,18 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                     variant="medium"
                   />
                 )}
-                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
+                <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
                   <div>
-                    <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
-                      {section.name} · {prod.stock} left
-                    </p>
-                    <div className="flex items-center gap-2 mt-1">
+                    {appCfg.showStock && (
+                      <p className="text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400 truncate">
+                        {section.name} · {prod.stock} left
+                      </p>
+                    )}
+                    <div
+                      className={`flex items-center gap-2 mt-1 ${
+                        appCfg.cardAlign === 'center' ? 'justify-center' : ''
+                      }`}
+                    >
                       <ProductInlineLogo
                         title={prod.title}
                         logoUrl={prod.logoUrl}
@@ -1841,7 +1998,13 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                       {prod.shortSpec}
                     </p>
                   </div>
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div
+                    className={`pt-2 border-t border-slate-100 dark:border-slate-800 flex gap-2 ${
+                      appCfg.cardAlign === 'center'
+                        ? 'flex-col items-center'
+                        : 'items-center justify-between'
+                    }`}
+                  >
                     <div className="flex items-baseline gap-1 flex-wrap min-w-0">
                       <span
                         className="font-display text-sm sm:text-base font-extrabold tabular-nums"
@@ -1862,10 +2025,21 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                         e.stopPropagation();
                         setSelectedProd(prod);
                       }}
-                      className="px-2.5 h-8 rounded-full bg-sky-100 hover:bg-blue-600 text-blue-600 hover:text-white flex items-center justify-center gap-1 transition-colors shrink-0 cursor-pointer text-[10px] font-bold"
+                      className={`${
+                        appCfg.cardAlign === 'center' ? 'w-full py-2' : 'px-2.5 h-8'
+                      } ${btnShapeClass} flex items-center justify-center gap-1 transition-colors shrink-0 cursor-pointer text-[11px] font-bold ${
+                        appCfg.buttonStyle === 'soft'
+                          ? 'bg-sky-100 hover:bg-blue-600 text-blue-600 hover:text-white'
+                          : 'text-white hover:opacity-90'
+                      }`}
+                      style={
+                        appCfg.buttonStyle === 'soft' ? undefined : { backgroundColor: accentColor }
+                      }
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      {layoutStyle === 'compact' && <span className="hidden sm:inline">{ctaLabel}</span>}
+                      {(layoutStyle === 'compact' || appCfg.cardAlign === 'center') && (
+                        <span>{ctaLabel}</span>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1873,14 +2047,16 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
             );
           })}
         </div>
-      )}
+      );
+    }
 
-      {infoBlocks.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+    if (blockKey === 'infoBlocks' && infoBlocks.length > 0) {
+      return (
+        <div key="infoBlocks" className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
           {infoBlocks.map((block, i) => (
             <div
               key={i}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-1.5 shadow-2xs"
+              className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 ${cardRadiusClass} p-4 sm:p-5 space-y-1.5 shadow-2xs`}
             >
               <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
                 {block.title}
@@ -1891,7 +2067,11 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
             </div>
           ))}
         </div>
-      )}
-    </div>
-  );
+      );
+    }
+
+    return null;
+  };
+
+  return <div className="space-y-6">{blockOrder.map((bk) => renderBlock(bk))}</div>;
 }
