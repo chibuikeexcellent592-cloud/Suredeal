@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Award,
   Bell,
   BookOpen,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   Gift,
   Home,
   LayoutDashboard,
+  LayoutGrid,
   LifeBuoy,
   Lock,
   LogOut,
@@ -17,7 +19,6 @@ import {
   Phone,
   Plus,
   Receipt,
-  Search,
   Send,
   Settings,
   ShieldCheck,
@@ -70,8 +71,6 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
   );
   const [unreadCount, setUnreadCount] = useState(0);
   const [ordersCount, setOrdersCount] = useState(0);
-  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
-  const [quickJumpQuery, setQuickJumpQuery] = useState('');
 
   const settings = catalog?.settings;
   const versionLabel = settings?.versionLabel?.trim() || 'v2.0';
@@ -131,27 +130,34 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [profileDrawerOpen]);
 
-  useEffect(() => {
-    const onCmdK = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setQuickJumpOpen((v) => !v);
-        setQuickJumpQuery('');
-      } else if (e.key === 'Escape' && quickJumpOpen) {
-        setQuickJumpOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onCmdK);
-    return () => window.removeEventListener('keydown', onCmdK);
-  }, [quickJumpOpen]);
-
-  const userLevel = Math.max(1, Math.floor(ordersCount / 10) + 1);
-  const levelProgressPct = Number(
-    Math.min(
-      99.5,
-      Math.max(1.43, ((ordersCount % 10) * 9.5 + Math.min(8, Math.floor((user?.balance || 0) / 5000)))),
-    ).toFixed(2),
-  );
+  const buyerTier =
+    ordersCount >= 50
+      ? {
+          name: 'VIP Member',
+          next: null as number | null,
+          progress: 100,
+          badge: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300',
+        }
+      : ordersCount >= 20
+        ? {
+            name: 'Gold Buyer',
+            next: 50,
+            progress: Math.round((ordersCount / 50) * 100),
+            badge: 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300',
+          }
+        : ordersCount >= 5
+          ? {
+              name: 'Silver Buyer',
+              next: 20,
+              progress: Math.round((ordersCount / 20) * 100),
+              badge: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300',
+            }
+          : {
+              name: 'Starter Member',
+              next: 5,
+              progress: Math.min(100, Math.round((ordersCount / 5) * 100)),
+              badge: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300',
+            };
 
   const sectionLabels = settings?.sectionLabels || {};
 
@@ -560,24 +566,6 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* v2.0 Quick Jump Search (Ctrl+K) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setQuickJumpOpen(true);
-                  setQuickJumpQuery('');
-                }}
-                className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 dark:text-slate-300 hover:border-blue-400 hover:text-blue-600 flex items-center gap-1.5 cursor-pointer transition-colors"
-                aria-label="Quick search sections"
-                title="Quick Jump (Ctrl+K)"
-              >
-                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span className="hidden md:inline text-xs font-medium">Jump...</span>
-                <kbd className="hidden md:inline px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-400">
-                  ⌘K
-                </kbd>
-              </button>
-
               {/* Notification Bell with red dot */}
               <button
                 type="button"
@@ -619,7 +607,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
 
           <main
             key={activeTab}
-            className="animate-view-enter flex-1 p-3.5 sm:p-6 lg:p-8 pb-8 sm:pb-10 max-w-7xl w-full mx-auto space-y-5"
+            className="animate-view-enter flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-7xl w-full mx-auto space-y-5"
           >
             <SectionPinnedBanner sectionKey={activeTab} onNavigate={selectTab} />
             {activeTab === 'overview' && <PinnedMarquee />}
@@ -650,15 +638,111 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
           </main>
           {activeTab === 'marketplace' || activeTab === 'sms' ? (
             <SiteFooter
-              className="pb-20 sm:pb-0"
+              className="pb-28 lg:pb-0"
               onNavigate={selectTab}
               onBackHome={onBackHome}
             />
           ) : (
-            <CompactFooter className="pb-20 sm:pb-0" />
+            <CompactFooter className="pb-28 lg:pb-0" />
           )}
         </div>
       </div>
+
+      {/* Floating Pill Mobile Bottom Navigation (SureDeal Blue Palette) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-3 left-3 right-3 z-30 flex justify-center pointer-events-none"
+      >
+        <div className="pointer-events-auto w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-[26px] shadow-[0_10px_30px_rgba(15,23,42,0.12)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] px-2 py-2 grid grid-cols-5 items-end">
+          {(
+            [
+              { id: 'overview', label: 'Home', icon: Home },
+              { id: 'sms', label: 'Number', icon: Phone },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectTab(item.id)}
+                className="flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer"
+              >
+                <span
+                  className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-sky-400'
+                  }`}
+                >
+                  <Icon className="w-[19px] h-[19px]" />
+                </span>
+                <span
+                  className={`text-[10px] leading-none font-bold ${
+                    active
+                      ? 'text-blue-600 dark:text-sky-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer"
+            aria-label="Open full menu"
+          >
+            <span className="-mt-7 w-13 h-13 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/35 ring-4 ring-white dark:ring-slate-950 flex items-center justify-center transition-all">
+              <LayoutGrid className="w-6 h-6" />
+            </span>
+            <span className="text-[10px] leading-none font-bold text-blue-600 dark:text-sky-400">
+              Menu
+            </span>
+          </button>
+
+          {(
+            [
+              { id: 'settings', label: 'Settings', icon: Settings },
+              { id: 'wallet', label: 'Wallet', icon: Wallet },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectTab(item.id)}
+                className="flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer"
+              >
+                <span
+                  className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-sky-400'
+                  }`}
+                >
+                  <Icon className="w-[19px] h-[19px]" />
+                </span>
+                <span
+                  className={`text-[10px] leading-none font-bold ${
+                    active
+                      ? 'text-blue-600 dark:text-sky-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Right-Side My Profile Slide-Over Drawer (IMG_6080) */}
       {profileDrawerOpen && (
@@ -699,21 +783,40 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
                 </p>
               </div>
 
-              {/* Level Progress Bar */}
-              <div className="space-y-2 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-slate-600 dark:text-slate-300">
-                    Progress to Level {userLevel}
-                  </span>
-                  <span className="text-blue-600 dark:text-blue-400 font-bold tabular-nums">
-                    {levelProgressPct}%
+              {/* Buyer Tier Card (moved from Dashboard) */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-2xs space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                      <Award className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Buyer Tier
+                      </p>
+                      <p className="text-base font-extrabold text-slate-900 dark:text-white truncate">
+                        {buyerTier.name}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold shrink-0 ${buyerTier.badge}`}
+                  >
+                    {ordersCount} Order{ordersCount === 1 ? '' : 's'}
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300"
-                    style={{ width: `${Math.max(4, Math.min(100, levelProgressPct))}%` }}
-                  />
+                <div className="space-y-1.5">
+                  <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-blue-600 to-sky-400 transition-all duration-500"
+                      style={{ width: `${Math.max(4, buyerTier.progress)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {buyerTier.next
+                      ? `${Math.max(0, buyerTier.next - ordersCount)} more order${buyerTier.next - ordersCount === 1 ? '' : 's'} to unlock your next buyer tier`
+                      : 'Top tier unlocked — thank you for choosing us!'}
+                  </p>
                 </div>
               </div>
 
@@ -784,87 +887,6 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
       )}
 
       <WelcomeAnnouncementModal />
-
-      {/* v2.0 User Quick Jump Palette (Ctrl+K) */}
-      {quickJumpOpen && (() => {
-        const allItems = [...marketplaceNav, ...historyNav];
-        const q = quickJumpQuery.trim().toLowerCase();
-        const matches = allItems.filter(
-          (item) =>
-            !q ||
-            item.label.toLowerCase().includes(q) ||
-            item.id.toLowerCase().includes(q),
-        );
-        return (
-          <div
-            className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-start justify-center p-4 pt-20 sm:pt-28"
-            onClick={() => setQuickJumpOpen(false)}
-          >
-            <div
-              className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
-                <Search className="w-4 h-4 text-blue-600 shrink-0" />
-                <input
-                  autoFocus
-                  value={quickJumpQuery}
-                  onChange={(e) => setQuickJumpQuery(e.target.value)}
-                  placeholder="Jump to any section (Marketplace, Wallet, Orders...)"
-                  className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setQuickJumpOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                  aria-label="Close quick jump"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="max-h-72 overflow-y-auto p-2 space-y-1">
-                {matches.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-6">No matching sections.</p>
-                ) : (
-                  matches.map((item) => {
-                    const ItemIcon = item.icon;
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          selectTab(item.id);
-                          setQuickJumpOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <ItemIcon className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.badgeTag && (
-                          <span
-                            className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
-                              active ? 'bg-white/25 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400'
-                            }`}
-                          >
-                            {item.badgeTag}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 }
