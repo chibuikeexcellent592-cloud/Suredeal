@@ -141,7 +141,9 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
   });
   const [paymonetraAccount, setPaymonetraAccount] = useState<PaymonetraDedicatedAccount | null>(null);
   const [provisioningAccount, setProvisioningAccount] = useState(false);
+  const [accountError, setAccountError] = useState('');
   const [loading, setLoading] = useState(true);
+  const autoProvisionAttemptedRef = React.useRef(false);
 
   // Payment Link Modal Flow: null | 'amount' (IMG_7311) | 'checkout' (IMG_7312) | 'proof'
   const [linkModalStep, setLinkModalStep] = useState<null | 'amount' | 'checkout' | 'proof'>(null);
@@ -191,23 +193,27 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
 
   const provisionFundingAccount = useCallback(async (showFeedback = false) => {
     setProvisioningAccount(true);
+    setAccountError('');
     try {
       const acct = await apiFetch<PaymonetraDedicatedAccount>('/api/wallet/paymonetra/account', {
         method: 'POST',
       });
       if (acct?.accountNumber) {
         setPaymonetraAccount(acct);
+        setAccountError('');
         void refreshUser();
         if (showFeedback) {
-          notify('Your wallet funding account is ready.', 'success');
+          notify('Your personal wallet funding account is ready.', 'success');
         }
+      } else {
+        setAccountError('No account number was returned yet. Tap Retry.');
       }
     } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Could not create your funding account right now.';
+      setAccountError(msg);
       if (showFeedback) {
-        notify(
-          err instanceof Error ? err.message : 'Could not load your funding account yet. Please retry.',
-          'error',
-        );
+        notify(msg, 'error');
       }
     } finally {
       setProvisioningAccount(false);
@@ -226,8 +232,13 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
       }
       if (res.paymonetraAccount) {
         setPaymonetraAccount(res.paymonetraAccount);
-      } else if (res.paymentLink?.apiConfigured && res.paymentLink.enabled) {
-        // Automatically provision the user's personal permanent wallet funding account once
+        setAccountError('');
+      } else if (
+        res.paymentLink?.apiConfigured &&
+        res.paymentLink.enabled &&
+        !autoProvisionAttemptedRef.current
+      ) {
+        autoProvisionAttemptedRef.current = true;
         void provisionFundingAccount(false);
       }
       updateLocalBalance(res.balance);
@@ -754,13 +765,31 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
                           </div>
                         ) : provisioningAccount ? (
                           <div className="flex items-center gap-2 text-sm font-semibold text-sky-100">
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Preparing your personal funding account...</span>
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                            <span>Creating your personal funding account...</span>
+                          </div>
+                        ) : paymentLink.apiConfigured ? (
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-white">
+                              Tap Generate Account to get your personal number
+                            </p>
+                            {accountError && (
+                              <p className="text-[11px] font-medium text-sky-100/90 line-clamp-2">
+                                {accountError}
+                              </p>
+                            )}
                           </div>
                         ) : (
-                          <p className="text-sm font-semibold text-sky-100">
-                            Your personal funding account is not ready yet.
-                          </p>
+                          <div className="space-y-0.5">
+                            <p className="text-sm font-semibold text-white">
+                              Auto-funding account is temporarily unavailable
+                            </p>
+                            <p className="text-[11px] text-sky-100/85">
+                              {hasBankTransfer
+                                ? 'Please use the Manual Transfer card below for now.'
+                                : 'Tap Check Again in a moment.'}
+                            </p>
+                          </div>
                         )}
                       </div>
 
@@ -773,15 +802,29 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
                             Use this account to fund your wallet
                           </p>
                         </div>
-                        {!paymentLink.accountNumber && !provisioningAccount && paymentLink.apiConfigured && (
-                          <button
-                            type="button"
-                            onClick={() => void provisionFundingAccount(true)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 border border-white/25 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            <span>Retry</span>
-                          </button>
+                        {!paymentLink.accountNumber && !provisioningAccount && (
+                          paymentLink.apiConfigured ? (
+                            <button
+                              type="button"
+                              onClick={() => void provisionFundingAccount(true)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 border border-white/25 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>{accountError ? 'Retry' : 'Generate'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                autoProvisionAttemptedRef.current = false;
+                                void loadWallet();
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 border border-white/25 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Check Again</span>
+                            </button>
+                          )
                         )}
                       </div>
                     </div>

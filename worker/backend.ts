@@ -1422,6 +1422,7 @@ export class SureDealStoreDO {
           signatureHeader: 'X-Paymonetra-Signature',
           algorithm: 'HMAC-SHA512',
           configured: Boolean((this.env.PAYMONETRA_WEBHOOK_SECRET || '').trim()),
+          apiConfigured: Boolean(getPaymonetraKeyMode(this.env.PAYMONETRA_SECRET_KEY || '')),
         });
       }
 
@@ -3103,8 +3104,8 @@ export class SureDealStoreDO {
             },
             body: JSON.stringify({
               customer_reference: custRef,
-              customer_name: currentUser.name || 'SureDeal User',
-              customer_email: currentUser.email,
+              customer_name: (currentUser.name || 'SureDeal User').trim().slice(0, 80) || 'SureDeal User',
+              customer_email: (currentUser.email || '').trim(),
               customer_phone: '08000000000',
             }),
           });
