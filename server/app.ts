@@ -2968,11 +2968,20 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      if (isSuccessEvent && normalized.customerReference && normalized.reference) {
+      if (
+        isSuccessEvent &&
+        normalized.reference &&
+        (normalized.customerReference || normalized.accountNumber)
+      ) {
+        const cleanAcctDigits = String(normalized.accountNumber || '').replace(/\D/g, '');
         const targetUser = db.users.find(
           (u) =>
-            u.id === normalized.customerReference ||
-            u.paymonetraCustomerRef === normalized.customerReference,
+            (normalized.customerReference &&
+              (u.id === normalized.customerReference ||
+                u.paymonetraCustomerRef === normalized.customerReference)) ||
+            (cleanAcctDigits &&
+              u.paymonetraAccountNumber &&
+              u.paymonetraAccountNumber.replace(/\D/g, '') === cleanAcctDigits),
         );
         if (targetUser) {
           const expectedCurrency = (db.settings.currencyCode || 'NGN').toUpperCase();
@@ -2988,7 +2997,13 @@ export function createApiApp(): express.Express {
             res.status(200).json({ ok: true, matched: true, skipped: 'invalid_amount' });
             return;
           }
-          if (pmCreditedRefs.has(normalized.reference)) {
+          const alreadyVerifiedTx = db.transactions.some(
+            (t) =>
+              t.type === 'deposit' &&
+              t.externalReference === normalized.reference &&
+              t.status === 'verified',
+          );
+          if (pmCreditedRefs.has(normalized.reference) || alreadyVerifiedTx) {
             res.status(200).json({ ok: true, matched: true, outcome: 'already_verified' });
             return;
           }
@@ -3011,7 +3026,8 @@ export function createApiApp(): express.Express {
             status: 'verified',
             description: `Paymonetra Bank Transfer${normalized.payerName ? ` from ${normalized.payerName}` : ''} (${normalized.reference})`,
             externalReference: normalized.reference,
-            merchantReference: normalized.customerReference,
+            merchantReference:
+              normalized.customerReference || targetUser.paymonetraCustomerRef || targetUser.id,
             virtualAccountNumber: normalized.accountNumber || targetUser.paymonetraAccountNumber,
             virtualAccountName: targetUser.paymonetraAccountName,
             virtualBankName: targetUser.paymonetraBankName || 'Payrep MFB',

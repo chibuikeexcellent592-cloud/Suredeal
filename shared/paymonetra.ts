@@ -128,10 +128,24 @@ export function normalizePaymonetraPayload(
   const feeVal = num(data.fee || data.fee_amount, 0);
   const netVal = num(data.net || data.net_amount || data.netAmount, 0);
 
+  const nestedCustomer =
+    data.customer && typeof data.customer === 'object'
+      ? (data.customer as Record<string, unknown>)
+      : {};
+  const nestedAccount =
+    data.customer_account && typeof data.customer_account === 'object'
+      ? (data.customer_account as Record<string, unknown>)
+      : {};
+
   return {
     reference: str(data.reference || data.id || data.payment_reference) || fallbackRef,
     checkoutReference: str(data.checkout_reference || data.checkoutReference),
-    customerReference: str(data.customer_reference || data.customerReference),
+    customerReference: str(
+      data.customer_reference ||
+        data.customerReference ||
+        nestedCustomer.reference ||
+        nestedAccount.customer_reference,
+    ),
     merchantReference:
       str(data.merchant_reference || data.merchantReference || data.ref) || fallbackRef,
     status: str(data.status || 'pending').toLowerCase(),
@@ -144,9 +158,20 @@ export function normalizePaymonetraPayload(
     rail: str(data.rail || ''),
     payerName: str(data.payer_name || data.payerName || ''),
     paidAt: str(data.paid_at || data.paidAt || ''),
-    accountNumber: str(data.account_number || data.accountNumber || data.virtual_account_number),
-    accountName: str(data.account_name || data.accountName || data.virtual_account_name),
-    bankName: str(data.bank_name || data.bankName || data.bank || ''),
+    accountNumber: str(
+      data.account_number ||
+        data.accountNumber ||
+        data.virtual_account_number ||
+        data.destination_account_number ||
+        nestedAccount.account_number,
+    ),
+    accountName: str(
+      data.account_name ||
+        data.accountName ||
+        data.virtual_account_name ||
+        nestedAccount.account_name,
+    ),
+    bankName: str(data.bank_name || data.bankName || data.bank || nestedAccount.bank_name || ''),
     checkoutUrl: safeCheckout,
     paidLate: Boolean(data.paid_late || data.paidLate),
     mode,

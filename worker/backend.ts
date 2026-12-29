@@ -1718,11 +1718,20 @@ export class SureDealStoreDO {
             return okJson({ ok: true, matched: false, skipped: 'mode_mismatch' });
           }
 
-          if (isSuccessEvent && normalized.customerReference && normalized.reference) {
+          if (
+            isSuccessEvent &&
+            normalized.reference &&
+            (normalized.customerReference || normalized.accountNumber)
+          ) {
+            const cleanAcctDigits = String(normalized.accountNumber || '').replace(/\D/g, '');
             const targetUser = db.users.find(
               (u) =>
-                u.id === normalized.customerReference ||
-                u.paymonetraCustomerRef === normalized.customerReference,
+                (normalized.customerReference &&
+                  (u.id === normalized.customerReference ||
+                    u.paymonetraCustomerRef === normalized.customerReference)) ||
+                (cleanAcctDigits &&
+                  u.paymonetraAccountNumber &&
+                  u.paymonetraAccountNumber.replace(/\D/g, '') === cleanAcctDigits),
             );
             if (targetUser) {
               const expectedCurrency = (db.settings.currencyCode || 'NGN').toUpperCase();
@@ -1734,6 +1743,16 @@ export class SureDealStoreDO {
               ) / 100;
               if (!Number.isFinite(creditAmount) || creditAmount <= 0) {
                 return okJson({ ok: true, matched: true, skipped: 'invalid_amount' });
+              }
+
+              const alreadyVerifiedTx = db.transactions.some(
+                (t) =>
+                  t.type === 'deposit' &&
+                  t.externalReference === normalized.reference &&
+                  t.status === 'verified',
+              );
+              if (alreadyVerifiedTx) {
+                return okJson({ ok: true, matched: true, outcome: 'already_verified' });
               }
 
               const now = new Date().toISOString();
@@ -1766,7 +1785,8 @@ export class SureDealStoreDO {
                 status: 'verified',
                 description: `Paymonetra Bank Transfer${normalized.payerName ? ` from ${normalized.payerName}` : ''} (${normalized.reference})`,
                 externalReference: normalized.reference,
-                merchantReference: normalized.customerReference,
+                merchantReference:
+                  normalized.customerReference || targetUser.paymonetraCustomerRef || targetUser.id,
                 virtualAccountNumber: normalized.accountNumber || targetUser.paymonetraAccountNumber,
                 virtualAccountName: targetUser.paymonetraAccountName,
                 virtualBankName: targetUser.paymonetraBankName || 'Payrep MFB',
