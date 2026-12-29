@@ -53,11 +53,53 @@ class AppErrorBoundary extends Component<
   }
 }
 
+type AppView = 'landing' | 'auth' | 'workspace' | 'admin';
+
+function readInitialView(): AppView {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlView = (params.get('view') || '').trim();
+    if (params.get('paymonetra_ref') || params.get('tab')) return 'workspace';
+    if (params.get('adminTab')) return 'admin';
+    if (urlView === 'workspace' || urlView === 'admin' || urlView === 'auth' || urlView === 'landing') {
+      return urlView;
+    }
+    const saved = window.localStorage.getItem('suredeal_last_view');
+    if (saved === 'workspace' || saved === 'admin' || saved === 'landing') {
+      return saved;
+    }
+  } catch {
+    // ignore storage/URL errors
+  }
+  return 'landing';
+}
+
 function AppRouter() {
   const { user, authLoading, catalog, catalogLoading, impersonatingFromAdmin, exitImpersonation } = useApp();
-  const [view, setView] = useState<'landing' | 'auth' | 'workspace' | 'admin'>('landing');
+  const [view, setView] = useState<AppView>(() => readInitialView());
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [previewMaintenance, setPreviewMaintenance] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (view === 'landing' || view === 'workspace' || view === 'admin') {
+        window.localStorage.setItem('suredeal_last_view', view);
+      }
+      const url = new URL(window.location.href);
+      if (view === 'landing') {
+        url.searchParams.delete('view');
+        url.searchParams.delete('tab');
+        url.searchParams.delete('adminTab');
+      } else {
+        url.searchParams.set('view', view);
+        if (view !== 'admin') url.searchParams.delete('adminTab');
+        if (view !== 'workspace') url.searchParams.delete('tab');
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore history/storage errors
+    }
+  }, [view]);
 
   useEffect(() => {
     const name = catalog?.settings?.siteName || 'SureDeal Store';
@@ -136,7 +178,18 @@ function AppRouter() {
     !impersonatingFromAdmin;
 
   useEffect(() => {
-    if (!authLoading && user && view === 'auth') {
+    if (authLoading) return;
+    if (!user && (view === 'workspace' || view === 'admin')) {
+      try {
+        window.localStorage.removeItem('suredeal_workspace_tab');
+        window.localStorage.removeItem('suredeal_admin_tab');
+      } catch {
+        // ignore storage errors
+      }
+      setView('landing');
+      return;
+    }
+    if (user && view === 'auth') {
       if (isMaintenanceLocked) {
         setView('landing');
       } else if (user.role === 'admin' && catalog?.settings?.maintenanceMode) {
@@ -148,12 +201,13 @@ function AppRouter() {
   }, [authLoading, user, view, isMaintenanceLocked, catalog?.settings?.maintenanceMode]);
 
   useEffect(() => {
+    if (authLoading) return;
     if (impersonatingFromAdmin && view === 'admin') {
       setView('workspace');
     } else if (view === 'admin' && user && user.role !== 'admin') {
       setView('workspace');
     }
-  }, [view, user, impersonatingFromAdmin]);
+  }, [authLoading, view, user, impersonatingFromAdmin]);
 
   useEffect(() => {
     if (user?.role !== 'admin' && previewMaintenance) {

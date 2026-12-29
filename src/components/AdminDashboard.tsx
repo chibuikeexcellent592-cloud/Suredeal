@@ -203,7 +203,29 @@ export function AdminDashboard({
   const [loading, setLoading] = useState(!cachedInitial);
   const [syncingLive, setSyncingLive] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlTab = (params.get('adminTab') || '').trim();
+      if (urlTab) return urlTab as AdminTab;
+      const saved = window.localStorage.getItem('suredeal_admin_tab');
+      if (saved) return saved as AdminTab;
+    } catch {
+      // ignore storage/URL errors
+    }
+    return 'overview';
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('suredeal_admin_tab', tab);
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'admin');
+      url.searchParams.set('adminTab', tab);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore history errors
+    }
+  }, [tab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'active' | 'suspended' | 'admin'>(

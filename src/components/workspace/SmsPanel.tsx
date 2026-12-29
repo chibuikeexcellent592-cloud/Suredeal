@@ -9,7 +9,6 @@ import {
   Search,
   ShoppingCart,
   Smartphone,
-  Sparkles,
   Wallet,
   X,
   XCircle,
@@ -126,10 +125,8 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
 
   // Live price tiers (strictly low -> highest per official ManeSMS getPricesV2 docs)
   const [priceTiers, setPriceTiers] = useState<ManesmsPriceTier[]>([]);
-  const [saleAvgUsd, setSaleAvgUsd] = useState<number | null>(null);
   const [tiersLoading, setTiersLoading] = useState(false);
   const [tiersError, setTiersError] = useState('');
-  const [multiOnlyFilter, setMultiOnlyFilter] = useState(false);
 
   // Action states
   const [rentingKey, setRentingKey] = useState<string | null>(null);
@@ -266,8 +263,6 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
       setTiersLoading(true);
       setTiersError('');
       setPriceTiers([]);
-      setSaleAvgUsd(null);
-      setMultiOnlyFilter(false);
       try {
         const q = new URLSearchParams({
           country: String(country.numericId || country.id),
@@ -275,16 +270,12 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
         });
         const res = await apiFetch<{
           tiers: ManesmsPriceTier[];
-          saleAveragePriceUsd: number | null;
         }>(`/api/sms/provider/prices?${q.toString()}`);
         if (seq !== priceFetchSeqRef.current) return;
         const sorted = [...(res.tiers || [])].sort(
           (a, b) => a.usdPrice - b.usdPrice || a.ngnPrice - b.ngnPrice || a.stock - b.stock,
         );
         setPriceTiers(sorted);
-        setSaleAvgUsd(
-          typeof res.saleAveragePriceUsd === 'number' ? res.saleAveragePriceUsd : null,
-        );
         if (sorted.length === 0) {
           setTiersError('No live stock for this country and service right now. Try another country or service.');
         }
@@ -366,18 +357,12 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
     );
   }, [localServices, serviceSearch]);
 
-  const hasAnyMultiTier = useMemo(
-    () => priceTiers.some((t) => t.hasMulti),
-    [priceTiers],
-  );
-
-  // Always strictly LOW -> HIGHEST price per official ManeSMS docs
+  // Always strictly low to highest price per official ManeSMS docs
   const displayedTiers = useMemo(() => {
-    const base = multiOnlyFilter ? priceTiers.filter((t) => t.hasMulti) : priceTiers;
-    return [...base].sort(
+    return [...priceTiers].sort(
       (a, b) => a.usdPrice - b.usdPrice || a.ngnPrice - b.ngnPrice || a.stock - b.stock,
     );
-  }, [priceTiers, multiOnlyFilter]);
+  }, [priceTiers]);
 
   const localComputedPrice = useMemo(() => {
     if (!selectedLocalCountry || !selectedLocalService) return 0;
@@ -417,7 +402,6 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
     setSelectedLocalService(null);
     setPriceTiers([]);
     setTiersError('');
-    setMultiOnlyFilter(false);
     setCountrySearch('');
     setServiceSearch('');
   };
@@ -427,7 +411,6 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
     setSelectedLocalService(null);
     setPriceTiers([]);
     setTiersError('');
-    setMultiOnlyFilter(false);
     setServiceSearch('');
     window.setTimeout(() => {
       serviceSearchRef.current?.focus();
@@ -582,7 +565,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
   const currentStep = !hasSelectedCountry ? 1 : !hasSelectedService ? 2 : 3;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5 pb-8">
+    <div className="max-w-3xl mx-auto space-y-5 pb-28 sm:pb-10">
       {/* Crisp Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
@@ -942,62 +925,23 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                   <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 space-y-2.5">
                     {providerConfigured ? (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                              Low → High price tiers
-                            </span>
-                            {hasAnyMultiTier && (
-                              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setMultiOnlyFilter(false)}
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
-                                    !multiOnlyFilter
-                                      ? 'bg-blue-600 text-white'
-                                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                                  }`}
-                                >
-                                  All
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setMultiOnlyFilter(true)}
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
-                                    multiOnlyFilter
-                                      ? 'bg-blue-600 text-white'
-                                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                                  }`}
-                                >
-                                  Multi-SMS
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2.5">
-                            {typeof saleAvgUsd === 'number' && saleAvgUsd > 0 && (
-                              <span className="text-[10px] font-mono text-slate-400">
-                                avg ${saleAvgUsd.toFixed(3)}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              disabled={tiersLoading}
-                              onClick={() =>
-                                selectedCountry &&
-                                selectedService &&
-                                void fetchLivePrices(selectedCountry, selectedService)
-                              }
-                              aria-label="Refresh prices"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
-                            >
-                              <RefreshCw
-                                className={`w-3 h-3 ${tiersLoading ? 'animate-spin' : ''}`}
-                              />
-                              Refresh
-                            </button>
-                          </div>
+                        <div className="flex items-center justify-end px-1">
+                          <button
+                            type="button"
+                            disabled={tiersLoading}
+                            onClick={() =>
+                              selectedCountry &&
+                              selectedService &&
+                              void fetchLivePrices(selectedCountry, selectedService)
+                            }
+                            aria-label="Refresh prices"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${tiersLoading ? 'animate-spin' : ''}`}
+                            />
+                            Refresh
+                          </button>
                         </div>
 
                         {tiersLoading ? (
@@ -1024,16 +968,13 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                           </div>
                         ) : (
                           <div className="max-h-[420px] overflow-y-auto space-y-2 pr-0.5">
-                            {displayedTiers.map((tier, idx) => {
+                            {displayedTiers.map((tier) => {
                               const flash = applyFlashSaleDiscount(
                                 tier.ngnPrice,
                                 settings,
                                 'sms',
                               );
                               const isRentingThis = rentingKey === tier.tierId;
-                              const isCheapest = idx === 0;
-                              const isHighest =
-                                displayedTiers.length >= 3 && idx === displayedTiers.length - 1;
                               const disabled =
                                 Boolean(rentingKey) || smsPaused || tier.stock <= 0;
                               return (
@@ -1044,26 +985,8 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
                                   onClick={() => void handleRentLiveTier(tier)}
                                   className="group w-full px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 active:scale-[0.99] disabled:opacity-55 disabled:cursor-not-allowed text-white flex items-center justify-between gap-2 text-sm font-bold shadow-xs hover:shadow-md hover:shadow-blue-600/20 transition-all duration-150 cursor-pointer"
                                 >
-                                  <span className="truncate text-left flex items-center gap-1.5 min-w-0">
-                                    <span className="truncate">
-                                      {selectedService?.name}
-                                    </span>
-                                    {isCheapest && (
-                                      <span className="px-1.5 py-0.5 rounded bg-white/25 text-[9px] font-extrabold uppercase tracking-wide shrink-0">
-                                        Lowest
-                                      </span>
-                                    )}
-                                    {isHighest && (
-                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-300/25 border border-sky-200/40 text-[9px] font-extrabold uppercase tracking-wide shrink-0">
-                                        <Sparkles className="w-2.5 h-2.5" />
-                                        Best
-                                      </span>
-                                    )}
-                                    {tier.hasMulti && (
-                                      <span className="px-1.5 py-0.5 rounded bg-white/15 text-[9px] font-extrabold uppercase tracking-wide shrink-0">
-                                        Multi
-                                      </span>
-                                    )}
+                                  <span className="truncate text-left min-w-0">
+                                    {selectedService?.name}
                                   </span>
                                   <span className="text-xs font-semibold text-blue-100 whitespace-nowrap shrink-0 tabular-nums">
                                     Stock: {tier.stock.toLocaleString()}

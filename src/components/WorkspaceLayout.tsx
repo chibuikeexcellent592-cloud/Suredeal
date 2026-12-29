@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Bell,
@@ -56,7 +56,7 @@ import {
   TutorialsPanel,
 } from './workspace/SupportAndMorePanels';
 import { TransactionsPanel } from './workspace/TransactionsPanel';
-import { WalletPanel } from './workspace/WalletPanel';
+import { WalletPanel, writeWalletCache } from './workspace/WalletPanel';
 
 interface WorkspaceLayoutProps {
   onBackHome: () => void;
@@ -70,11 +70,44 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
       const params = new URLSearchParams(window.location.search);
       const urlTab = (params.get('tab') || '').trim();
       if (params.get('paymonetra_ref') || urlTab === 'wallet') return 'wallet';
+      if (urlTab) return urlTab;
+      const saved = window.localStorage.getItem('suredeal_workspace_tab');
+      if (saved) return saved;
     } catch {
-      // ignore URL parsing errors
+      // ignore URL/storage parsing errors
     }
     return 'overview';
   });
+  const lastCountsFetchRef = useRef(0);
+  const walletPrefetchedForRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('suredeal_workspace_tab', activeTab);
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'workspace');
+      url.searchParams.set('tab', activeTab);
+      url.searchParams.delete('adminTab');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore history/storage errors
+    }
+  }, [activeTab]);
+
+  // Quietly prefetch wallet payload once per user so the Payrep MFB funding card loads instantaneously
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid || walletPrefetchedForRef.current === uid) return;
+    walletPrefetchedForRef.current = uid;
+    const timer = window.setTimeout(() => {
+      apiFetch<Parameters<typeof writeWalletCache>[1]>('/api/wallet')
+        .then((res) => {
+          writeWalletCache(uid, res);
+        })
+        .catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [user?.id]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<'profile' | 'password' | undefined>(
@@ -108,7 +141,10 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     (communityPlatform === 'telegram' ? 'Open Channel' : 'Join WhatsApp');
   const communityUrl = settings?.communityChannelUrl?.trim() || fallbackWhatsappUrl;
 
-  const refreshCounts = () => {
+  const refreshCounts = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastCountsFetchRef.current < 5000) return;
+    lastCountsFetchRef.current = now;
     apiFetch<{
       stats: {
         unreadNotifications: number;
@@ -129,7 +165,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
   };
 
   useEffect(() => {
-    refreshCounts();
+    refreshCounts(false);
   }, [activeTab]);
 
   useEffect(() => {

@@ -83,6 +83,48 @@ interface WalletPanelProps {
   onViewHistory?: () => void;
 }
 
+const WALLET_CACHE_PREFIX = 'suredeal_wallet_cache_v1_';
+
+export function readWalletCache(userId?: string): WalletResponse | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${WALLET_CACHE_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as WalletResponse;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeWalletCache(userId: string | undefined, data: WalletResponse): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${WALLET_CACHE_PREFIX}${userId}`, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function accountFromUser(user: {
+  paymonetraAccountNumber?: string;
+  paymonetraAccountName?: string;
+  paymonetraBankName?: string;
+  paymonetraCustomerRef?: string;
+  paymonetraAccountMode?: 'test' | 'live';
+  paymonetraAccountStatus?: string;
+} | null): PaymonetraDedicatedAccount | null {
+  if (!user?.paymonetraAccountNumber) return null;
+  return {
+    accountNumber: user.paymonetraAccountNumber,
+    accountName: user.paymonetraAccountName || '',
+    bankName: user.paymonetraBankName || 'Payrep MFB',
+    customerReference: user.paymonetraCustomerRef || '',
+    status: user.paymonetraAccountStatus || 'active',
+    mode: user.paymonetraAccountMode === 'test' ? 'test' : 'live',
+  };
+}
+
 function formatExactAmount(value: number, currencyCode: string): string {
   const num = Number.isFinite(value) ? value : 0;
   return `${currencyCode} ${num.toLocaleString(undefined, {
@@ -126,23 +168,39 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
   const siteName = settings?.siteName || 'SureDeal Store';
   const fallbackMethods = resolvePaymentMethodsConfig(settings);
 
-  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
-  const [minDeposit, setMinDeposit] = useState(500);
+  const cachedWallet = React.useMemo(() => readWalletCache(user?.id), [user?.id]);
+  const initialAccount = React.useMemo(
+    () => cachedWallet?.paymonetraAccount || accountFromUser(user),
+    [cachedWallet, user],
+  );
+
+  const [transactions, setTransactions] = useState<WalletTransaction[]>(
+    () => cachedWallet?.transactions || [],
+  );
+  const [minDeposit, setMinDeposit] = useState(() => cachedWallet?.minimumDeposit ?? 500);
   const [bankTransferEnabled, setBankTransferEnabled] = useState(
-    fallbackMethods.bankTransferEnabled,
+    () =>
+      cachedWallet?.bankTransferEnabled !== undefined
+        ? cachedWallet.bankTransferEnabled !== false
+        : fallbackMethods.bankTransferEnabled,
   );
   const [paymentLink, setPaymentLink] = useState<WalletPaymentLinkConfig>(
-    fallbackMethods.paymentLink,
+    () => cachedWallet?.paymentLink || fallbackMethods.paymentLink,
   );
-  const [bankDetails, setBankDetails] = useState({
-    bankName: 'MONIEPOINT',
-    accountNumber: '7031537390',
-    accountName: 'UCHECHI BLESSING OJI',
-  });
-  const [paymonetraAccount, setPaymonetraAccount] = useState<PaymonetraDedicatedAccount | null>(null);
+  const [bankDetails, setBankDetails] = useState(
+    () =>
+      cachedWallet?.bankDetails || {
+        bankName: 'MONIEPOINT',
+        accountNumber: '7031537390',
+        accountName: 'UCHECHI BLESSING OJI',
+      },
+  );
+  const [paymonetraAccount, setPaymonetraAccount] = useState<PaymonetraDedicatedAccount | null>(
+    () => initialAccount,
+  );
   const [provisioningAccount, setProvisioningAccount] = useState(false);
   const [accountError, setAccountError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedWallet && !initialAccount);
   const autoProvisionAttemptedRef = React.useRef(false);
 
   // Payment Link Modal Flow: null | 'amount' (IMG_7311) | 'checkout' (IMG_7312) | 'proof'
@@ -201,6 +259,10 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
       if (acct?.accountNumber) {
         setPaymonetraAccount(acct);
         setAccountError('');
+        const prev = readWalletCache(user?.id);
+        if (prev) {
+          writeWalletCache(user?.id, { ...prev, paymonetraAccount: acct });
+        }
         void refreshUser();
         if (showFeedback) {
           notify('Your personal wallet funding account is ready.', 'success');
@@ -218,11 +280,12 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
     } finally {
       setProvisioningAccount(false);
     }
-  }, [notify, refreshUser]);
+  }, [notify, refreshUser, user?.id]);
 
   const loadWallet = useCallback(async () => {
     try {
       const res = await apiFetch<WalletResponse>('/api/wallet');
+      writeWalletCache(user?.id, res);
       setTransactions(res.transactions);
       setMinDeposit(res.minimumDeposit);
       setBankDetails(res.bankDetails);
@@ -243,11 +306,13 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
       }
       updateLocalBalance(res.balance);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to load wallet', 'error');
+      if (!readWalletCache(user?.id)) {
+        notify(err instanceof Error ? err.message : 'Failed to load wallet', 'error');
+      }
     } finally {
       setLoading(false);
     }
-  }, [notify, provisionFundingAccount, updateLocalBalance]);
+  }, [notify, provisionFundingAccount, updateLocalBalance, user?.id]);
 
   useEffect(() => {
     void loadWallet();
