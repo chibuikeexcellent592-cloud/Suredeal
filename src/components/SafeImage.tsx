@@ -50,6 +50,8 @@ export function SafeImage({
     <img
       src={resolvedSrc}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onLoad={(e) => {
         if (!smartFit) return;

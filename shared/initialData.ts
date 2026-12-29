@@ -133,6 +133,10 @@ export function createInitialDatabaseState(
       maxDepositAmount: 5000000,
       depositBonusPercent: 0,
       smsOrderExpiryMinutes: 15,
+      smsUsdToNgnRate: 1650,
+      smsMarkupPercent: 35,
+      smsFixedMarkupNgn: 0,
+      smsMinPriceNgn: 300,
       showPopularBadges: true,
       leaderboardVisible: true,
       supportCannedReplies: [

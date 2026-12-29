@@ -63,6 +63,31 @@ import {
   type PaymonetraMode,
 } from '../shared/paymonetra.ts';
 import {
+  callManesms,
+  convertManesmsUsdToNgn,
+  parseManesmsActiveActivations,
+  parseManesmsBalance,
+  parseManesmsCountries,
+  parseManesmsPricesV1Fallback,
+  parseManesmsPricesV2,
+  parseManesmsServices,
+  parseManesmsStatusResponse,
+  rentManesmsNumber,
+  resolveManesmsCountry,
+  resolveManesmsPricingConfig,
+  resolveManesmsServiceCode,
+  translateManesmsError,
+  verifyManesmsWebhookSignature,
+  type ManesmsCountry,
+  type ManesmsService,
+} from '../shared/manesms.ts';
+
+let maneCatalogCacheWorker: {
+  at: number;
+  countries: ManesmsCountry[];
+  services: ManesmsService[];
+} | null = null;
+import {
   base64ToBytes,
   buildCredentialFromTemplateWeb,
   hashPasswordWeb,
@@ -116,6 +141,8 @@ export interface WorkerEnv {
   PAYMONETRA_SECRET_KEY?: string;
   PAYMONETRA_WEBHOOK_SECRET?: string;
   PAYMONETRA_PUBLIC_KEY?: string;
+  MANESMS_API_KEY?: string;
+  MANESMS_WEBHOOK_SECRET?: string;
 }
 
 const DELEGATABLE_ADMIN_TABS: AdminFeatureTab[] = [
@@ -1049,6 +1076,18 @@ export class SureDealStoreDO {
         poolItem.used = false;
         poolItem.assignedOrderId = undefined;
       }
+
+      if (order.provider === 'manesms' && order.providerActivationId) {
+        const maneKey = (this.env.MANESMS_API_KEY || '').trim();
+        if (maneKey) {
+          order.providerStatus = 'expired';
+          void callManesms(maneKey, {
+            action: 'setStatus',
+            id: order.providerActivationId,
+            status: 8,
+          });
+        }
+      }
     }
 
     if (expiredCount > 0) {
@@ -1063,6 +1102,107 @@ export class SureDealStoreDO {
       this.scheduleNextSmsExpiryAlarm();
     }
     return expiredCount;
+  }
+
+  private applyManesmsOtpToOrder(
+    order: DatabaseState['smsOrders'][number],
+    code: string,
+    smsText?: string,
+  ): boolean {
+    if (!code || order.status === 'cancelled' || order.status === 'expired') return false;
+    const isNew = order.status !== 'received' || order.otpCode !== code;
+    order.status = 'received';
+    order.otpCode = code;
+    order.smsText = smsText && smsText.trim() ? smsText.trim() : code;
+    order.providerStatus = 'received';
+    order.lastProviderSyncAt = new Date().toISOString();
+    if (isNew) {
+      this.syncAccountingStatus(order.id, 'received');
+      this.db.notifications.unshift({
+        id: makeId('ntf'),
+        title: `OTP Code Received (${order.serviceName})`,
+        message: `Code ${code} arrived for ${order.phoneNumber}.`,
+        type: 'success',
+        targetUserId: order.userId,
+        readBy: [],
+        createdAt: new Date().toISOString(),
+      });
+      this.persistKeys('smsOrders', 'accountingRecords', 'notifications');
+    }
+    return isNew;
+  }
+
+  private refundManesmsCancelledOrder(order: DatabaseState['smsOrders'][number]): void {
+    if (order.status !== 'waiting') return;
+    order.status = 'cancelled';
+    order.providerStatus = 'cancelled';
+    order.lastProviderSyncAt = new Date().toISOString();
+    const user = this.db.users.find((u) => u.id === order.userId);
+    if (user) {
+      user.balance += order.price;
+      const cancelNow = new Date().toISOString();
+      const cancelTxId = makeId('tx');
+      this.db.transactions.unshift({
+        id: cancelTxId,
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        type: 'refund',
+        amount: order.price,
+        status: 'completed',
+        description: `Auto-Refund (Provider Cancelled): ${order.serviceName} (${order.phoneNumber})`,
+        createdAt: cancelNow,
+      });
+      this.syncAccountingStatus(order.id, 'cancelled');
+      this.recordAccountingEntry({
+        kind: 'transaction',
+        sourceId: cancelTxId,
+        category: 'refund',
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        title: 'SMS CANCEL REFUND',
+        detail: `Auto-Refund (Provider Cancelled): ${order.serviceName} (${order.phoneNumber})`,
+        amount: order.price,
+        status: 'completed',
+        createdAt: cancelNow,
+      });
+    }
+    this.persistKeys('smsOrders', 'users', 'transactions', 'accountingRecords');
+  }
+
+  private async syncManesmsWaitingOrders(userId?: string, forceOrderId?: string): Promise<void> {
+    const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+    if (!apiKey) return;
+    const now = Date.now();
+    const targets = this.db.smsOrders.filter((o) => {
+      if (o.status !== 'waiting' || o.provider !== 'manesms' || !o.providerActivationId) return false;
+      if (userId && o.userId !== userId) return false;
+      if (forceOrderId) return o.id === forceOrderId;
+      const lastMs = o.lastProviderSyncAt ? new Date(o.lastProviderSyncAt).getTime() : 0;
+      return !Number.isFinite(lastMs) || now - lastMs >= 4_000;
+    });
+
+    for (const order of targets.slice(0, 6)) {
+      order.lastProviderSyncAt = new Date().toISOString();
+      let res = await callManesms(apiKey, { action: 'getStatusV2', id: order.providerActivationId }, 8_000);
+      let parsed = parseManesmsStatusResponse(res.text);
+      if (parsed.state === 'unknown') {
+        res = await callManesms(apiKey, { action: 'getStatus', id: order.providerActivationId }, 8_000);
+        parsed = parseManesmsStatusResponse(res.text);
+      }
+      if (parsed.state === 'received' && parsed.code) {
+        const isNew = this.applyManesmsOtpToOrder(order, parsed.code, parsed.text);
+        if (isNew && order.providerActivationId) {
+          void callManesms(apiKey, { action: 'setStatus', id: order.providerActivationId, status: 6 });
+        }
+      } else if (parsed.state === 'cancelled') {
+        this.refundManesmsCancelledOrder(order);
+      }
+    }
+    if (targets.length > 0) {
+      this.persistKeys('smsOrders');
+    }
   }
 
   async alarm(): Promise<void> {
@@ -1424,6 +1564,74 @@ export class SureDealStoreDO {
           configured: Boolean((this.env.PAYMONETRA_WEBHOOK_SECRET || '').trim()),
           apiConfigured: Boolean(getPaymonetraKeyMode(this.env.PAYMONETRA_SECRET_KEY || '')),
         });
+      }
+
+      // --- MANESMS WEBHOOK READINESS CHECK & SIGNED INCOMING OTP RECEIVER ---
+      if (
+        method === 'GET' &&
+        (pathname === '/api/webhooks/manesms' || pathname === '/api/sms/manesms/webhook')
+      ) {
+        return okJson({
+          ok: true,
+          service: 'suredeal-manesms-webhook',
+          accepts: 'POST',
+          signatureHeader: 'x-signature',
+          algorithm: 'HMAC-SHA256',
+          apiConfigured: Boolean((this.env.MANESMS_API_KEY || '').trim()),
+          webhookConfigured: Boolean((this.env.MANESMS_WEBHOOK_SECRET || '').trim()),
+        });
+      }
+
+      if (
+        method === 'POST' &&
+        (pathname === '/api/webhooks/manesms' || pathname === '/api/sms/manesms/webhook')
+      ) {
+        const webhookSecret = (this.env.MANESMS_WEBHOOK_SECRET || '').trim();
+        if (!webhookSecret) {
+          return errJson('ManeSMS webhook secret not configured', 503);
+        }
+        const sigHeader =
+          request.headers.get('x-signature') ||
+          request.headers.get('x-manesms-signature') ||
+          '';
+        const rawBody = await request.text();
+        const sigValid = await verifyManesmsWebhookSignature(rawBody, sigHeader, webhookSecret);
+        if (!sigValid) {
+          return errJson('Invalid ManeSMS webhook signature', 401);
+        }
+        let payload: Record<string, unknown> = {};
+        try {
+          payload = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+        } catch {
+          return errJson('Invalid JSON payload', 400);
+        }
+        const eventName = String(payload.event || '').trim().toLowerCase();
+        const activationId = String(payload.activationId ?? payload.id ?? '').trim();
+        const code = String(payload.code ?? '').trim();
+        const smsText = String(payload.text ?? code).trim();
+
+        if (!activationId) {
+          return okJson({ ok: true, matched: false });
+        }
+        const order = this.db.smsOrders.find(
+          (o) => o.provider === 'manesms' && o.providerActivationId === activationId,
+        );
+        if (!order) {
+          return okJson({ ok: true, matched: false });
+        }
+        if (eventName === 'sms_received' || Boolean(code)) {
+          const isNew = this.applyManesmsOtpToOrder(order, code, smsText);
+          const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+          if (isNew && apiKey) {
+            void callManesms(apiKey, { action: 'setStatus', id: activationId, status: 6 });
+          }
+          return okJson({ ok: true, matched: true, delivered: isNew });
+        }
+        if (eventName.includes('cancel') || eventName.includes('expire')) {
+          this.refundManesmsCancelledOrder(order);
+          return okJson({ ok: true, matched: true, cancelled: true });
+        }
+        return okJson({ ok: true, matched: true });
       }
 
       // --- PAYMONETRA WEBHOOK (HMAC-SHA512 OVER RAW BODY + INDEPENDENT API VERIFICATION) ---
@@ -2318,11 +2526,98 @@ export class SureDealStoreDO {
         return okJson({
           countries: db.smsCountries.filter((c) => c.active),
           services: db.smsServices.filter((s) => s.active),
+          pricing: resolveManesmsPricingConfig(db.settings),
+          providerConfigured: Boolean((this.env.MANESMS_API_KEY || '').trim()),
+        });
+      }
+
+      // Full ManeSMS live catalog (all 197+ countries & 989+ services, cached 10 min for low-network speed)
+      if (method === 'GET' && pathname === '/api/sms/provider/catalog') {
+        const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+        const pricing = resolveManesmsPricingConfig(db.settings);
+        if (!apiKey) {
+          return okJson({
+            configured: false,
+            countries: [],
+            services: [],
+            pricing,
+          });
+        }
+        const now = Date.now();
+        if (
+          maneCatalogCacheWorker &&
+          now - maneCatalogCacheWorker.at < 10 * 60 * 1000 &&
+          maneCatalogCacheWorker.countries.length > 0 &&
+          maneCatalogCacheWorker.services.length > 0
+        ) {
+          return okJson({
+            configured: true,
+            cached: true,
+            countries: maneCatalogCacheWorker.countries,
+            services: maneCatalogCacheWorker.services,
+            pricing,
+          });
+        }
+        const [cntRes, svcRes] = await Promise.all([
+          callManesms(apiKey, { action: 'getCountries' }, 12_000),
+          callManesms(apiKey, { action: 'getServicesList' }, 12_000),
+        ]);
+        const countries = parseManesmsCountries(cntRes.text);
+        const services = parseManesmsServices(svcRes.text);
+        if (countries.length > 0 && services.length > 0) {
+          maneCatalogCacheWorker = { at: now, countries, services };
+        }
+        return okJson({
+          configured: true,
+          cached: false,
+          countries,
+          services,
+          pricing,
+        });
+      }
+
+      // Full ManeSMS live price tiers via getPricesV2 (fallback to getPrices)
+      if (method === 'GET' && pathname === '/api/sms/provider/prices') {
+        const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+        const country = String(url.searchParams.get('country') || '').trim();
+        const service = String(url.searchParams.get('service') || '').trim();
+        const pricing = resolveManesmsPricingConfig(db.settings);
+        if (!apiKey) {
+          return errJson('Live SMS provider is not configured on the server.', 503);
+        }
+        if (!country || !service) {
+          return errJson('Country and service are required.', 400);
+        }
+        if (!/^[a-zA-Z0-9_-]{1,24}$/.test(service) || !/^[a-zA-Z0-9]{1,8}$/.test(country)) {
+          return errJson('Invalid country or service code.', 400);
+        }
+        const v2Res = await callManesms(
+          apiKey,
+          { action: 'getPricesV2', country, service },
+          12_000,
+        );
+        let parsedV2 = parseManesmsPricesV2(v2Res.text, country, service, pricing);
+        if (parsedV2.tiers.length === 0) {
+          const v1Res = await callManesms(
+            apiKey,
+            { action: 'getPrices', country, service },
+            10_000,
+          );
+          const v1Tiers = parseManesmsPricesV1Fallback(v1Res.text, country, service, pricing);
+          parsedV2 = { tiers: v1Tiers, saleAveragePriceUsd: parsedV2.saleAveragePriceUsd };
+        }
+        return okJson({
+          country,
+          service,
+          tiers: parsedV2.tiers,
+          saleAveragePriceUsd: parsedV2.saleAveragePriceUsd,
+          pricing,
         });
       }
 
       if (method === 'GET' && pathname === '/api/sms/orders') {
         this.expireTimedOutSmsOrders();
+        await this.syncManesmsWaitingOrders(currentUser.id);
         const orders = db.smsOrders.filter((o) => o.userId === currentUser.id);
         return okJson({ orders, balance: currentUser.balance });
       }
@@ -2332,10 +2627,150 @@ export class SureDealStoreDO {
           return errJson('Virtual SMS verification is temporarily paused.', 403);
         }
         const body = await readJsonBody(request);
+        const promoCodeStr = String(body.promoCode || '').trim().toUpperCase();
+
+        // Direct live ManeSMS tier rental (all 197+ countries, 989+ services, exact fixedPrice tier)
+        if (body.provider === 'manesms' && body.serviceCode && body.countryId) {
+          const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+          if (!apiKey) {
+            return errJson('Live SMS provider is not configured on the server.', 503);
+          }
+          const serviceCode = String(body.serviceCode || '').trim();
+          const serviceName = String(body.serviceName || serviceCode).trim().slice(0, 80);
+          const countryCode = String(body.countryId || '').trim();
+          const countryName = String(body.countryName || countryCode).trim().slice(0, 80);
+          const tierUsdPrice = Number(body.tierUsdPrice || 0);
+          const fixedPrice = Boolean(body.fixedPrice && tierUsdPrice > 0);
+          if (!/^[a-zA-Z0-9_-]{1,24}$/.test(serviceCode) || !/^[a-zA-Z0-9]{1,8}$/.test(countryCode)) {
+            return errJson('Invalid service or country selection.', 400);
+          }
+          if (!Number.isFinite(tierUsdPrice) || tierUsdPrice <= 0) {
+            return errJson('Please select a valid price tier.', 400);
+          }
+
+          const pricing = resolveManesmsPricingConfig(db.settings);
+          const baseNgn = convertManesmsUsdToNgn(tierUsdPrice, pricing);
+          const smsFlash = applyFlashSaleDiscount(baseNgn, db.settings, 'sms');
+          const salePrice = smsFlash.active ? Math.max(pricing.minPriceNgn, smsFlash.finalAmount) : baseNgn;
+          let price = salePrice;
+          let appliedPromo: PromoCode | undefined;
+          if (promoCodeStr) {
+            if (db.settings.allowPromoCodes === false) {
+              return errJson('Promo codes are currently disabled.', 403);
+            }
+            appliedPromo = db.promoCodes.find(
+              (p) => p.active && p.code.toUpperCase() === promoCodeStr && p.uses < p.maxUses,
+            );
+            if (!appliedPromo) {
+              return errJson('Coupon code is invalid or expired', 400);
+            }
+            price =
+              appliedPromo.discountType === 'percent'
+                ? Math.max(50, Math.round(salePrice * (1 - appliedPromo.value / 100)))
+                : Math.max(50, salePrice - appliedPromo.value);
+          }
+          if (currentUser.balance < price) {
+            return errJson(
+              `Insufficient wallet balance. You need ${db.settings.currencySymbol}${price.toLocaleString()}.`,
+              400,
+            );
+          }
+
+          const rentRes = await rentManesmsNumber(apiKey, serviceCode, countryCode, {
+            maxPriceUsd: tierUsdPrice,
+            fixedPrice,
+          });
+          if (!rentRes.ok) {
+            return errJson(
+              rentRes.error,
+              rentRes.raw.includes('NO_NUMBERS') ? 404 : rentRes.raw.includes('PRICE_CHANGED') ? 409 : 502,
+            );
+          }
+
+          const now = Date.now();
+          const orderId = makeId('sms');
+          currentUser.balance -= price;
+          if (appliedPromo) appliedPromo.uses += 1;
+          const smsExpiryMins = Math.max(5, Math.min(120, Number(db.settings.smsOrderExpiryMinutes ?? 15)));
+          const order: DatabaseState['smsOrders'][number] = {
+            id: orderId,
+            userId: currentUser.id,
+            userEmail: currentUser.email,
+            serviceId: `ms_${serviceCode}`,
+            serviceName,
+            countryId: `mc_${countryCode}`,
+            countryName,
+            phoneNumber: rentRes.data.phoneNumber,
+            price,
+            status: 'waiting',
+            createdAt: new Date(now).toISOString(),
+            expiresAt: new Date(now + smsExpiryMins * 60 * 1000).toISOString(),
+            provider: 'manesms',
+            providerActivationId: rentRes.data.activationId,
+            providerCostUsd: rentRes.data.costUsd || tierUsdPrice,
+            providerStatus: 'waiting',
+          };
+          db.smsOrders.unshift(order);
+          const smsTxId = makeId('tx');
+          const smsNowIso = new Date(now).toISOString();
+          const descSuffix = `ManeSMS Live${appliedPromo ? ` · ${appliedPromo.code}` : ''}`;
+          db.transactions.unshift({
+            id: smsTxId,
+            userId: currentUser.id,
+            userName: currentUser.name,
+            userEmail: currentUser.email,
+            type: 'purchase',
+            amount: price,
+            status: 'completed',
+            description: `SMS Rental: ${serviceName} (${countryName}) [${descSuffix}]`,
+            createdAt: smsNowIso,
+          });
+          this.recordAccountingEntry({
+            kind: 'order',
+            sourceId: order.id,
+            category: 'SMS Verification',
+            userId: currentUser.id,
+            userName: currentUser.name,
+            userEmail: currentUser.email,
+            title: `${serviceName} (${countryName})`,
+            detail: `Number: ${rentRes.data.phoneNumber} · ${descSuffix}`,
+            amount: price,
+            status: order.status,
+            createdAt: smsNowIso,
+          });
+          this.recordAccountingEntry({
+            kind: 'transaction',
+            sourceId: smsTxId,
+            category: 'purchase',
+            userId: currentUser.id,
+            userName: currentUser.name,
+            userEmail: currentUser.email,
+            title: 'SMS RENTAL',
+            detail: `SMS Rental: ${serviceName} (${countryName}) [${descSuffix}]`,
+            amount: price,
+            status: 'completed',
+            createdAt: smsNowIso,
+          });
+          this.addAdminAlert(
+            'New SMS Number Rented',
+            `${currentUser.email} rented ${serviceName} (${countryName}) · ${rentRes.data.phoneNumber}`,
+            'order',
+          );
+          this.persistKeys(
+            'users',
+            'smsOrders',
+            'transactions',
+            'accountingRecords',
+            'adminAlerts',
+            'promoCodes',
+          );
+          this.scheduleNextSmsExpiryAlarm();
+          return okJson({ order, balance: currentUser.balance }, 201);
+        }
+
         const serviceId = String(body.serviceId || '');
         const countryId = String(body.countryId || '');
         const tier = body.tier === 'alternate' ? 'alternate' : 'prime';
-        const promoCodeStr = String(body.promoCode || '').trim().toUpperCase();
 
         const service = db.smsServices.find((s) => s.id === serviceId && s.active);
         const country = db.smsCountries.find((c) => c.id === countryId && c.active);
@@ -2389,8 +2824,40 @@ export class SureDealStoreDO {
             (!p.serviceId || p.serviceId === service.id),
         );
 
+        const maneKey = (this.env.MANESMS_API_KEY || '').trim();
+        let phoneNumber = poolMatch ? poolMatch.phoneNumber : 'Awaiting number';
+        let provider: 'manesms' | 'pool' | undefined = poolMatch ? 'pool' : undefined;
+        let providerActivationId: string | undefined;
+        let providerCostUsd: number | undefined;
+        let providerStatus: string | undefined;
+
+        if (!poolMatch && maneKey) {
+          const svcCode = resolveManesmsServiceCode(service);
+          const cntCode = resolveManesmsCountry(country);
+          if (!svcCode) {
+            return errJson(
+              `Service "${service.name}" is not mapped to an SMS provider code yet.`,
+              400,
+            );
+          }
+          if (!cntCode) {
+            return errJson(
+              `Country "${country.name}" is missing a valid ISO code for the SMS provider.`,
+              400,
+            );
+          }
+          const rentRes = await rentManesmsNumber(maneKey, svcCode, cntCode);
+          if (!rentRes.ok) {
+            return errJson(rentRes.error, rentRes.raw.includes('NO_NUMBERS') ? 404 : 502);
+          }
+          phoneNumber = rentRes.data.phoneNumber;
+          provider = 'manesms';
+          providerActivationId = rentRes.data.activationId;
+          providerCostUsd = rentRes.data.costUsd || undefined;
+          providerStatus = 'waiting';
+        }
+
         const now = Date.now();
-        const phoneNumber = poolMatch ? poolMatch.phoneNumber : 'Awaiting number';
         const orderId = makeId('sms');
 
         currentUser.balance -= price;
@@ -2416,6 +2883,10 @@ export class SureDealStoreDO {
           status: 'waiting',
           createdAt: new Date(now).toISOString(),
           expiresAt: new Date(now + smsExpiryMins * 60 * 1000).toISOString(),
+          ...(provider ? { provider } : {}),
+          ...(providerActivationId ? { providerActivationId } : {}),
+          ...(providerCostUsd != null ? { providerCostUsd } : {}),
+          ...(providerStatus ? { providerStatus } : {}),
         };
 
         if (poolMatch) {
@@ -2494,6 +2965,9 @@ export class SureDealStoreDO {
         const orderId = decodeURIComponent(smsCheckMatch[1]);
         const order = db.smsOrders.find((o) => o.id === orderId && o.userId === currentUser.id);
         if (!order) return errJson('SMS order not found', 404);
+        if (order.status === 'waiting' && order.provider === 'manesms' && order.providerActivationId) {
+          await this.syncManesmsWaitingOrders(currentUser.id, order.id);
+        }
         if (order.status === 'cancelled') {
           return errJson('This number was already cancelled and refunded.', 400);
         }
@@ -2515,9 +2989,23 @@ export class SureDealStoreDO {
             400,
           );
         }
+        if (order.provider === 'manesms' && order.providerActivationId) {
+          const maneKey = (this.env.MANESMS_API_KEY || '').trim();
+          if (maneKey) {
+            const retryRes = await callManesms(maneKey, {
+              action: 'setStatus',
+              id: order.providerActivationId,
+              status: 3,
+            });
+            if (retryRes.text.toUpperCase().includes('NO_ACTIVATION')) {
+              this.refundManesmsCancelledOrder(order);
+              return errJson('Activation expired on provider and has been refunded.', 400);
+            }
+          }
+        }
         order.status = 'waiting';
         order.otpCode = undefined;
-        order.smsText = 'Waiting for another OTP code from our team.';
+        order.smsText = 'Waiting for another OTP code.';
         order.expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
         this.addAdminAlert(
           'SMS New OTP Requested',
@@ -2540,6 +3028,20 @@ export class SureDealStoreDO {
         }
         if (order.status !== 'waiting') {
           return errJson('Only waiting orders without an OTP can be cancelled for refund', 400);
+        }
+        if (order.provider === 'manesms' && order.providerActivationId) {
+          const maneKey = (this.env.MANESMS_API_KEY || '').trim();
+          if (maneKey) {
+            const cancelRes = await callManesms(maneKey, {
+              action: 'setStatus',
+              id: order.providerActivationId,
+              status: 8,
+            });
+            if (cancelRes.text.toUpperCase().includes('EARLY_CANCEL_DENIED')) {
+              return errJson(translateManesmsError(cancelRes.text), 400);
+            }
+            order.providerStatus = 'cancelled';
+          }
         }
         order.status = 'cancelled';
         currentUser.balance += order.price;
@@ -5831,6 +6333,141 @@ export class SureDealStoreDO {
           );
           this.persistKeys('smsOrders', 'auditLogs');
           return okJson({ ok: true });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/sms/manesms/status') {
+          const scopeErr = this.requireAdminScope(currentUser, request, 'catalog', 'orders', 'sms_numbers');
+          if (scopeErr) return scopeErr;
+          const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+          const webhookConfigured = Boolean((this.env.MANESMS_WEBHOOK_SECRET || '').trim());
+          let balanceUsd: number | null = null;
+          let error = '';
+          if (apiKey) {
+            const balRes = await callManesms(apiKey, { action: 'getBalance' }, 10_000);
+            balanceUsd = parseManesmsBalance(balRes.text);
+            if (balanceUsd === null) {
+              error = translateManesmsError(balRes.text);
+            }
+          }
+          const activeCount = db.smsOrders.filter(
+            (o) => o.provider === 'manesms' && o.status === 'waiting',
+          ).length;
+          return okJson({
+            apiConfigured: Boolean(apiKey),
+            webhookConfigured,
+            balanceUsd,
+            error: error || undefined,
+            webhookPath: '/api/webhooks/manesms',
+            activeCount,
+            pricing: resolveManesmsPricingConfig(db.settings),
+          });
+        }
+
+        if (method === 'POST' && pathname === '/api/admin/sms/manesms/pricing') {
+          const scopeErr = this.requireAdminScope(currentUser, request, 'catalog', 'orders', 'sms_numbers');
+          if (scopeErr) return scopeErr;
+          const body = await readJsonBody(request);
+          const nextRate = Number(body.usdToNgnRate);
+          const nextMarkup = Number(body.markupPercent);
+          const nextFixed = Number(body.fixedMarkupNgn);
+          const nextMin = Number(body.minPriceNgn);
+          if (!Number.isFinite(nextRate) || nextRate < 100 || nextRate > 50_000) {
+            return errJson('USD to NGN rate must be between 100 and 50,000.', 400);
+          }
+          if (!Number.isFinite(nextMarkup) || nextMarkup < 0 || nextMarkup > 500) {
+            return errJson('Markup percentage must be between 0% and 500%.', 400);
+          }
+          if (!Number.isFinite(nextFixed) || nextFixed < 0 || nextFixed > 50_000) {
+            return errJson('Fixed fee must be between 0 and 50,000.', 400);
+          }
+          if (!Number.isFinite(nextMin) || nextMin < 50 || nextMin > 100_000) {
+            return errJson('Minimum price must be between 50 and 100,000.', 400);
+          }
+          db.settings.smsUsdToNgnRate = Math.round(nextRate * 100) / 100;
+          db.settings.smsMarkupPercent = Math.round(nextMarkup * 100) / 100;
+          db.settings.smsFixedMarkupNgn = Math.round(nextFixed * 100) / 100;
+          db.settings.smsMinPriceNgn = Math.round(nextMin * 100) / 100;
+          this.logAudit(
+            currentUser.email,
+            'UPDATE_SMS_PRICING',
+            'manesms',
+            `Rate ${db.settings.smsUsdToNgnRate}, Markup ${db.settings.smsMarkupPercent}%, Fee ${db.settings.smsFixedMarkupNgn}, Min ${db.settings.smsMinPriceNgn}`,
+          );
+          this.persistKeys('settings', 'auditLogs');
+          return okJson({
+            ok: true,
+            pricing: resolveManesmsPricingConfig(db.settings),
+          });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/sms/manesms/active') {
+          const scopeErr = this.requireAdminScope(currentUser, request, 'catalog', 'orders', 'sms_numbers');
+          if (scopeErr) return scopeErr;
+          const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+          if (!apiKey) {
+            return errJson('MANESMS_API_KEY is not configured on the server.', 503);
+          }
+          const res = await callManesms(
+            apiKey,
+            { action: 'getActiveActivations', start: 0, limit: 50 },
+            10_000,
+          );
+          const activations = parseManesmsActiveActivations(res.text);
+          return okJson({ activations, rawStatus: res.status });
+        }
+
+        if (method === 'POST' && pathname === '/api/admin/sms/manesms/sync') {
+          const scopeErr = this.requireAdminScope(currentUser, request, 'catalog', 'orders', 'sms_numbers');
+          if (scopeErr) return scopeErr;
+          const apiKey = (this.env.MANESMS_API_KEY || '').trim();
+          if (!apiKey) {
+            return errJson('MANESMS_API_KEY is not configured on the server.', 503);
+          }
+          const [balRes, cntRes, svcRes, priceRes] = await Promise.all([
+            callManesms(apiKey, { action: 'getBalance' }, 10_000),
+            callManesms(apiKey, { action: 'getCountries' }, 10_000),
+            callManesms(apiKey, { action: 'getServicesList' }, 10_000),
+            callManesms(apiKey, { action: 'getPrices', country: 187 }, 12_000),
+          ]);
+          const balanceUsd = parseManesmsBalance(balRes.text);
+          if (balanceUsd === null) {
+            return errJson(translateManesmsError(balRes.text), 502);
+          }
+          let countriesAvailable = 0;
+          let servicesAvailable = 0;
+          let updatedStock = 0;
+          try {
+            const cArr = JSON.parse(cntRes.text) as unknown[];
+            if (Array.isArray(cArr)) countriesAvailable = cArr.length;
+          } catch {}
+          try {
+            const sObj = JSON.parse(svcRes.text) as { services?: unknown[] };
+            if (Array.isArray(sObj.services)) servicesAvailable = sObj.services.length;
+          } catch {}
+          try {
+            const pObj = JSON.parse(priceRes.text) as Record<
+              string,
+              Record<string, { cost?: string | number; count?: number }>
+            >;
+            const usPrices = pObj['187'] || {};
+            for (const svc of db.smsServices) {
+              const code = resolveManesmsServiceCode(svc);
+              if (code) svc.providerCode = code;
+              const entry = code ? usPrices[code] : undefined;
+              if (entry && typeof entry.count === 'number' && entry.count >= 0) {
+                svc.stock = entry.count;
+                updatedStock += 1;
+              }
+            }
+            if (updatedStock > 0) this.persistKeys('smsServices');
+          } catch {}
+          return okJson({
+            ok: true,
+            balanceUsd,
+            countriesAvailable,
+            servicesAvailable,
+            updatedStock,
+          });
         }
 
         if (method === 'POST' && pathname === '/api/admin/sms-pool') {

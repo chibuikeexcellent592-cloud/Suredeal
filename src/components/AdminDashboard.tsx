@@ -101,6 +101,7 @@ import { AdminAiSectionStudio } from './admin/AdminAiSectionStudio';
 import { AdminPinnedInfoPanel } from './admin/AdminPinnedInfoPanel';
 import { AdminPopupsTextsPanel } from './admin/AdminPopupsTextsPanel';
 import { AdminPaymonetraPaymentsPanel } from './admin/AdminPaymonetraPaymentsPanel';
+import { AdminManesmsStatusCard } from './admin/AdminManesmsStatusCard';
 import { downloadCsvFile } from '../lib/csvExport';
 import { SEASONAL_PRESETS, type SeasonalThemeId } from './SeasonalEffects';
 
@@ -4196,6 +4197,9 @@ export function AdminDashboard({
                     )}
                   </div>
                 </div>
+
+                {/* Live ManeSMS Provider Status & Balance */}
+                <AdminManesmsStatusCard onSynced={() => void loadAdmin()} />
 
                 {/* 4 Top Stock & Queue KPIs */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

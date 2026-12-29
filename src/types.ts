@@ -197,6 +197,10 @@ export interface PlatformSettings {
   maxDepositAmount?: number;
   depositBonusPercent?: number;
   smsOrderExpiryMinutes?: number;
+  smsUsdToNgnRate?: number;
+  smsMarkupPercent?: number;
+  smsFixedMarkupNgn?: number;
+  smsMinPriceNgn?: number;
   showPopularBadges?: boolean;
   leaderboardVisible?: boolean;
   supportCannedReplies?: string[];
@@ -429,6 +433,7 @@ export interface SmsService {
   stock: number;
   active: boolean;
   sampleTemplate: string;
+  providerCode?: string;
 }
 
 export interface SmsPoolNumber {
@@ -458,6 +463,11 @@ export interface SmsOrder {
   createdAt: string;
   expiresAt: string;
   adminCleared?: boolean;
+  provider?: 'manesms' | 'pool';
+  providerActivationId?: string;
+  providerCostUsd?: number;
+  providerStatus?: string;
+  lastProviderSyncAt?: string;
 }
 
 export interface BoostingService {

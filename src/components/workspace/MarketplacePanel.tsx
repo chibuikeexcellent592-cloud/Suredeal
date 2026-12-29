@@ -40,6 +40,55 @@ interface MarketplacePanelProps {
   onOpenOrders?: () => void;
 }
 
+const MP_CACHE_KEY = 'suredeal_mp_cache_v1';
+
+interface CachedMarketplace {
+  at: number;
+  categories: MarketplaceCategory[];
+  listings: MarketplaceListing[];
+}
+
+function readMarketplaceCache(): CachedMarketplace | null {
+  try {
+    const raw = localStorage.getItem(MP_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedMarketplace;
+    if (!parsed || !Array.isArray(parsed.listings) || !Array.isArray(parsed.categories)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeMarketplaceCache(
+  categories: MarketplaceCategory[],
+  listings: MarketplaceListing[],
+) {
+  try {
+    localStorage.setItem(
+      MP_CACHE_KEY,
+      JSON.stringify({ at: Date.now(), categories, listings }),
+    );
+  } catch {
+    // Strip oversized inline data-URI images on quota errors and retry lightweight cache
+    try {
+      const compactListings = listings.map((l) => ({
+        ...l,
+        imageUrl: l.imageUrl && l.imageUrl.startsWith('data:image') ? '' : l.imageUrl,
+        logoUrl: l.logoUrl && l.logoUrl.startsWith('data:image') ? '' : l.logoUrl,
+      }));
+      localStorage.setItem(
+        MP_CACHE_KEY,
+        JSON.stringify({ at: Date.now(), categories, listings: compactListings }),
+      );
+    } catch {
+      // Ignore if storage is disabled or still full
+    }
+  }
+}
+
 function ProductCoverBanner({
   title,
   imageUrl,
@@ -111,6 +160,8 @@ function ProductInlineLogo({
         <img
           src={logoUrl}
           alt={`${title} logo`}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover object-center block"
@@ -177,10 +228,18 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const symbol = catalog?.settings?.currencySymbol || '₦';
   const savedStorageKey = `suredeal_saved_${user?.id || 'guest'}`;
 
+  const initialCache = useMemo(() => readMarketplaceCache(), []);
   const [tab, setTab] = useState<'store' | 'vault'>('store');
-  const [categories, setCategories] = useState<MarketplaceCategory[]>([]);
-  const [listings, setListings] = useState<MarketplaceListing[]>([]);
+  const [categories, setCategories] = useState<MarketplaceCategory[]>(
+    () => initialCache?.categories || [],
+  );
+  const [listings, setListings] = useState<MarketplaceListing[]>(
+    () => initialCache?.listings || [],
+  );
   const [vault, setVault] = useState<VaultItem[]>([]);
+  const [loadingInitial, setLoadingInitial] = useState<boolean>(
+    () => !initialCache || initialCache.listings.length === 0,
+  );
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedChip, setSelectedChip] = useState<string>('All');
@@ -229,8 +288,11 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
       setCategories(res.categories);
       setListings(res.listings);
       setVault(res.vault);
+      writeMarketplaceCache(res.categories, res.listings);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load marketplace', 'error');
+    } finally {
+      setLoadingInitial(false);
     }
   }, [notify]);
 
@@ -967,7 +1029,26 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
             </div>
           )}
 
-          {groupedSections.length === 0 ? (
+          {loadingInitial && listings.length === 0 ? (
+            <div className="space-y-4">
+              <div className="h-12 rounded-2xl bg-blue-100/70 dark:bg-blue-950/40 animate-pulse" />
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
+                  >
+                    <div className="h-32 sm:h-36 bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                    <div className="p-3 space-y-2">
+                      <div className="h-3 w-1/3 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                      <div className="h-4 w-4/5 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
+                      <div className="h-3 w-2/3 rounded bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : groupedSections.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center space-y-3">
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 No products matched your current filter.
