@@ -12,6 +12,7 @@ import {
   Clock,
   Command,
   Copy,
+  CreditCard,
   Crown,
   Download,
   Eye,
@@ -99,6 +100,7 @@ import { AdminSectionCopyPanel } from './admin/AdminSectionCopyPanel';
 import { AdminAiSectionStudio } from './admin/AdminAiSectionStudio';
 import { AdminPinnedInfoPanel } from './admin/AdminPinnedInfoPanel';
 import { AdminPopupsTextsPanel } from './admin/AdminPopupsTextsPanel';
+import { AdminPaymonetraPaymentsPanel } from './admin/AdminPaymonetraPaymentsPanel';
 import { downloadCsvFile } from '../lib/csvExport';
 import { SEASONAL_PRESETS, type SeasonalThemeId } from './SeasonalEffects';
 
@@ -967,6 +969,14 @@ export function AdminDashboard({
       label: 'Orders & Receipts',
       icon: Receipt,
       badge: data.metrics.pendingDepositsCount + data.metrics.pendingBoostingCount,
+    },
+    {
+      id: 'paymonetra_payments',
+      label: 'Paymonetra Payments',
+      icon: CreditCard,
+      badge: data.transactions.filter(
+        (t) => t.type === 'deposit' && t.paymentMethod === 'payment_link' && t.status === 'pending',
+      ).length,
     },
     {
       id: 'sms_numbers',
@@ -5200,6 +5210,14 @@ export function AdminDashboard({
 
           {/* PINNED SECTION INFO & v2.0 RELEASE */}
           {tab === 'pinned_info' && <AdminPinnedInfoPanel data={data} onRefresh={loadAdmin} />}
+
+          {/* PAYMONETRA PAYMENTS */}
+          {tab === 'paymonetra_payments' && (
+            <AdminPaymonetraPaymentsPanel
+              currencySymbol={data.settings.currencySymbol || '₦'}
+              onRefresh={loadAdmin}
+            />
+          )}
 
           {/* CUSTOM POPUPS & EXTRA SECTION TEXTS */}
           {tab === 'popups_texts' && <AdminPopupsTextsPanel data={data} onRefresh={loadAdmin} />}

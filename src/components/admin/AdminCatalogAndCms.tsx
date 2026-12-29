@@ -10,6 +10,7 @@ import {
   Copy,
   Crown,
   Edit3,
+  ExternalLink,
   Film,
   Globe,
   Image as ImageIcon,
@@ -17,6 +18,7 @@ import {
   Landmark,
   Layers,
   LayoutTemplate,
+  Link2,
   Mail,
   Megaphone,
   MessageCircle,
@@ -52,6 +54,13 @@ import {
   DEFAULT_PALETTE,
   setCachedSiteLogo,
 } from '../../lib/themeColor';
+import {
+  DEFAULT_PAYMENT_LINK_LABEL,
+  DEFAULT_PAYMENT_LINK_NOTE,
+  DEFAULT_PAYMENT_LINK_PROVIDER,
+  DEFAULT_PAYMENT_LINK_URL,
+  sanitizePaymentLinkUrl,
+} from '../../../shared/paymentMethods';
 import type {
   BoostingService,
   CustomSection,
@@ -4124,6 +4133,31 @@ export function AdminCommsAndSettingsPanel({
     profitCostPercentMarketplace: s.profitCostPercentMarketplace ?? 65,
     profitCostPercentSms: s.profitCostPercentSms ?? 60,
     profitCostPercentBoosting: s.profitCostPercentBoosting ?? 55,
+    bankTransferEnabled: s.bankTransferEnabled !== false,
+    paymentLinkEnabled: s.paymentLinkEnabled !== false,
+    paymentLinkUrl:
+      typeof s.paymentLinkUrl === 'string' && s.paymentLinkUrl.trim()
+        ? s.paymentLinkUrl.trim()
+        : DEFAULT_PAYMENT_LINK_URL,
+    paymentLinkProviderName:
+      (typeof s.paymentLinkProviderName === 'string' && s.paymentLinkProviderName.trim()) ||
+      DEFAULT_PAYMENT_LINK_PROVIDER,
+    paymentLinkLabel:
+      (typeof s.paymentLinkLabel === 'string' && s.paymentLinkLabel.trim()) ||
+      DEFAULT_PAYMENT_LINK_LABEL,
+    paymentLinkNote:
+      (typeof s.paymentLinkNote === 'string' && s.paymentLinkNote.trim()) ||
+      DEFAULT_PAYMENT_LINK_NOTE,
+    paymentLinkRequireReceipt: s.paymentLinkRequireReceipt !== false,
+    paymentLinkBankName: typeof s.paymentLinkBankName === 'string' ? s.paymentLinkBankName : '',
+    paymentLinkAccountNumber:
+      typeof s.paymentLinkAccountNumber === 'string' ? s.paymentLinkAccountNumber : '',
+    paymentLinkAccountName:
+      typeof s.paymentLinkAccountName === 'string' ? s.paymentLinkAccountName : '',
+    paymentLinkExpiryMinutes:
+      typeof s.paymentLinkExpiryMinutes === 'number' && Number.isFinite(s.paymentLinkExpiryMinutes)
+        ? s.paymentLinkExpiryMinutes
+        : 20,
   });
 
   // Global Settings + CMS state
@@ -7237,6 +7271,16 @@ export function AdminCommsAndSettingsPanel({
                 desc: 'Show live service pricing preview on landing',
               },
               {
+                key: 'paymentLinkEnabled',
+                title: 'Payment Link Funding (Paymonetra)',
+                desc: 'Allow users to fund wallets via your payment link',
+              },
+              {
+                key: 'bankTransferEnabled',
+                title: 'Bank Transfer Funding',
+                desc: 'Allow manual bank transfer receipt uploads',
+              },
+              {
                 key: 'autoApproveDeposits',
                 title: 'AI Receipt Auto-Approval',
                 desc: 'Auto-credit AI-matched Moniepoint transfers',
@@ -7985,14 +8029,204 @@ export function AdminCommsAndSettingsPanel({
         </div>
       </div>
 
-      {/* Funding Bank Account, Thresholds & Alert Routing */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Landmark className="w-4 h-4 text-blue-600" />
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            Funding Bank Account, Thresholds &amp; Alert Routing
-          </h3>
+      {/* Wallet Funding Methods (Payment Link & Bank Account), Thresholds & Alert Routing */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-blue-600" />
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Wallet Funding Methods, Thresholds &amp; Alert Routing
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setFormSettings({
+                  ...formSettings,
+                  paymentLinkEnabled: !(formSettings.paymentLinkEnabled !== false),
+                })
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                formSettings.paymentLinkEnabled !== false
+                  ? 'bg-blue-600 border-blue-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Payment Link: {formSettings.paymentLinkEnabled !== false ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFormSettings({
+                  ...formSettings,
+                  bankTransferEnabled: !(formSettings.bankTransferEnabled !== false),
+                })
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                formSettings.bankTransferEnabled !== false
+                  ? 'bg-blue-600 border-blue-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Landmark className="w-3.5 h-3.5" />
+              Bank Transfer: {formSettings.bankTransferEnabled !== false ? 'ON' : 'OFF'}
+            </button>
+          </div>
         </div>
+
+        {/* Payment Link Configuration (Paymonetra) */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Payment Link Configuration
+              </p>
+            </div>
+            {sanitizePaymentLinkUrl(formSettings.paymentLinkUrl) && (
+              <a
+                href={sanitizePaymentLinkUrl(formSettings.paymentLinkUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-sky-400 hover:underline"
+              >
+                Test Link
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Provider Name</label>
+              <input
+                type="text"
+                value={formSettings.paymentLinkProviderName || ''}
+                onChange={(e) =>
+                  setFormSettings({ ...formSettings, paymentLinkProviderName: e.target.value })
+                }
+                placeholder="Paymonetra"
+                className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Payment Link URL (https://...)</label>
+              <input
+                type="url"
+                value={formSettings.paymentLinkUrl || ''}
+                onChange={(e) =>
+                  setFormSettings({ ...formSettings, paymentLinkUrl: e.target.value })
+                }
+                placeholder="https://pay.paymonetra.com/l/84c378a094fb14"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Funding Card Label</label>
+              <input
+                type="text"
+                value={formSettings.paymentLinkLabel || ''}
+                onChange={(e) =>
+                  setFormSettings({ ...formSettings, paymentLinkLabel: e.target.value })
+                }
+                placeholder="Pay Online (Payment Link)"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              />
+            </div>
+            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formSettings.paymentLinkRequireReceipt !== false}
+                onChange={(e) =>
+                  setFormSettings({ ...formSettings, paymentLinkRequireReceipt: e.target.checked })
+                }
+                className="w-4 h-4 accent-blue-600 rounded"
+              />
+              Require payment receipt screenshot
+            </label>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Instructions Shown to Users</label>
+            <textarea
+              rows={2}
+              value={formSettings.paymentLinkNote || ''}
+              onChange={(e) =>
+                setFormSettings({ ...formSettings, paymentLinkNote: e.target.value })
+              }
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            />
+          </div>
+
+          <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              Checkout Account Card (automatic live virtual accounts work as soon as <span className="font-mono">PAYMONETRA_SECRET_KEY</span> is added to server secrets; add <span className="font-mono">PAYMONETRA_WEBHOOK_SECRET</span> for instant auto-credit webhooks, or enter a fallback account below)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Checkout Bank Name</label>
+                <input
+                  type="text"
+                  value={formSettings.paymentLinkBankName || ''}
+                  onChange={(e) =>
+                    setFormSettings({ ...formSettings, paymentLinkBankName: e.target.value })
+                  }
+                  placeholder="e.g. Payrep MFB"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Account Number</label>
+                <input
+                  type="text"
+                  value={formSettings.paymentLinkAccountNumber || ''}
+                  onChange={(e) =>
+                    setFormSettings({ ...formSettings, paymentLinkAccountNumber: e.target.value })
+                  }
+                  placeholder="10-digit account"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Account Name</label>
+                <input
+                  type="text"
+                  value={formSettings.paymentLinkAccountName || ''}
+                  onChange={(e) =>
+                    setFormSettings({ ...formSettings, paymentLinkAccountName: e.target.value })
+                  }
+                  placeholder="Account holder name"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Timer (Minutes)</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={120}
+                  value={formSettings.paymentLinkExpiryMinutes ?? 20}
+                  onChange={(e) =>
+                    setFormSettings({
+                      ...formSettings,
+                      paymentLinkExpiryMinutes: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 pt-1">
+          Manual Bank Transfer Details
+        </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-semibold mb-1">Bank Name</label>

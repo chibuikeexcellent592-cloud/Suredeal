@@ -65,7 +65,16 @@ interface WorkspaceLayoutProps {
 
 export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProps) {
   const { user, catalog, theme, toggleTheme, logout, impersonatingFromAdmin } = useApp();
-  const [activeTab, setActiveTab] = useState<string>('overview');
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlTab = (params.get('tab') || '').trim();
+      if (params.get('paymonetra_ref') || urlTab === 'wallet') return 'wallet';
+    } catch {
+      // ignore URL parsing errors
+    }
+    return 'overview';
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<'profile' | 'password' | undefined>(

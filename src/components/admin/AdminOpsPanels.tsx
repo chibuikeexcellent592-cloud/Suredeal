@@ -76,6 +76,10 @@ const FEATURE_META: Record<
     label: 'Orders & Receipts',
     description: 'Verify receipts, OTP numbers & boosting orders',
   },
+  paymonetra_payments: {
+    label: 'Paymonetra Payments',
+    description: 'Automated wallet funding, webhook status, search & verification',
+  },
   sms_numbers: {
     label: 'SMS Numbers & Pool',
     description: 'Manage virtual SMS number pool, bulk uploads & OTP delivery',

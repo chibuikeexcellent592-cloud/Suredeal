@@ -28,6 +28,7 @@ export type AdminFeatureTab =
   | 'live'
   | 'users'
   | 'orders'
+  | 'paymonetra_payments'
   | 'sms_numbers'
   | 'accounting'
   | 'catalog'
@@ -214,6 +215,17 @@ export interface PlatformSettings {
   bankName: string;
   bankAccountNumber: string;
   bankAccountName: string;
+  bankTransferEnabled?: boolean;
+  paymentLinkEnabled?: boolean;
+  paymentLinkUrl?: string;
+  paymentLinkProviderName?: string;
+  paymentLinkLabel?: string;
+  paymentLinkNote?: string;
+  paymentLinkRequireReceipt?: boolean;
+  paymentLinkBankName?: string;
+  paymentLinkAccountNumber?: string;
+  paymentLinkAccountName?: string;
+  paymentLinkExpiryMinutes?: number;
   defaultBuyWarning: string;
   defaultBuyWarningLevel?: 'serious' | 'info';
   heroKicker: string;
@@ -654,6 +666,24 @@ export interface WalletTransaction {
   receiptImage?: string;
   receiptHash?: string;
   senderNote?: string;
+  paymentMethod?: 'bank_transfer' | 'payment_link';
+  externalReference?: string;
+  merchantReference?: string;
+  checkoutUrl?: string;
+  virtualAccountNumber?: string;
+  virtualAccountName?: string;
+  virtualBankName?: string;
+  currency?: string;
+  paymentMode?: 'test' | 'live';
+  amountRequested?: number;
+  amountReceived?: number;
+  webhookEvent?: string;
+  verifiedAt?: string;
+  paidLate?: boolean;
+  underpaid?: boolean;
+  overpaid?: boolean;
+  failureReason?: string;
+  expiresAt?: string;
   aiAudit?: ReceiptAiAudit;
   adminNote?: string;
   createdAt: string;
