@@ -6,13 +6,18 @@ export type PaymonetraMode = 'live' | 'test';
 export interface PaymonetraPaymentResponse {
   reference: string;
   checkoutReference: string;
+  customerReference: string;
   merchantReference: string;
   status: string;
   amount: number;
   amountRequested: number;
   amountReceived: number;
+  feeAmount: number;
   netAmount: number;
   currency: string;
+  rail: string;
+  payerName: string;
+  paidAt: string;
   accountNumber: string;
   accountName: string;
   bankName: string;
@@ -120,19 +125,25 @@ export function normalizePaymonetraPayload(
     data.amount_received || data.amountReceived || data.amount_paid || data.amountPaid || data.amount,
     0,
   );
+  const feeVal = num(data.fee || data.fee_amount, 0);
   const netVal = num(data.net || data.net_amount || data.netAmount, 0);
 
   return {
     reference: str(data.reference || data.id || data.payment_reference) || fallbackRef,
     checkoutReference: str(data.checkout_reference || data.checkoutReference),
+    customerReference: str(data.customer_reference || data.customerReference),
     merchantReference:
       str(data.merchant_reference || data.merchantReference || data.ref) || fallbackRef,
     status: str(data.status || 'pending').toLowerCase(),
     amount: amountVal,
     amountRequested: amountReqVal,
     amountReceived: amountRecVal,
+    feeAmount: feeVal,
     netAmount: netVal,
     currency: str(data.currency || '').toUpperCase(),
+    rail: str(data.rail || ''),
+    payerName: str(data.payer_name || data.payerName || ''),
+    paidAt: str(data.paid_at || data.paidAt || ''),
     accountNumber: str(data.account_number || data.accountNumber || data.virtual_account_number),
     accountName: str(data.account_name || data.accountName || data.virtual_account_name),
     bankName: str(data.bank_name || data.bankName || data.bank || ''),

@@ -401,6 +401,12 @@ export interface PublicUser {
   emailVerified?: boolean;
   emailVerifiedAt?: string;
   avatarUrl?: string;
+  paymonetraAccountNumber?: string;
+  paymonetraAccountName?: string;
+  paymonetraBankName?: string;
+  paymonetraCustomerRef?: string;
+  paymonetraAccountMode?: 'test' | 'live';
+  paymonetraAccountStatus?: string;
   createdAt: string;
   lastLoginAt?: string;
 }

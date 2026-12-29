@@ -14,7 +14,6 @@ import {
   Wifi,
   X,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiFetch, copyText, fileToDataUrl, formatNaira } from '../../lib/api';
@@ -57,11 +56,21 @@ interface PaymonetraInitSession {
   expiresAt: string;
 }
 
+interface PaymonetraDedicatedAccount {
+  accountNumber: string;
+  accountName: string;
+  bankName: string;
+  customerReference: string;
+  status: string;
+  mode: 'test' | 'live';
+}
+
 interface WalletResponse {
   balance: number;
   minimumDeposit: number;
   bankTransferEnabled?: boolean;
   paymentLink?: WalletPaymentLinkConfig;
+  paymonetraAccount?: PaymonetraDedicatedAccount | null;
   bankDetails: {
     bankName: string;
     accountNumber: string;
@@ -130,6 +139,8 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
     accountNumber: '7031537390',
     accountName: 'UCHECHI BLESSING OJI',
   });
+  const [paymonetraAccount, setPaymonetraAccount] = useState<PaymonetraDedicatedAccount | null>(null);
+  const [provisioningAccount, setProvisioningAccount] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Payment Link Modal Flow: null | 'amount' (IMG_7311) | 'checkout' (IMG_7312) | 'proof'
@@ -159,7 +170,7 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
   const [filter, setFilter] = useState('all');
 
   const safePaymentLinkUrl = sanitizePaymentLinkUrl(paymentLink.url);
-  const hasPaymentLink = paymentLink.enabled && Boolean(safePaymentLinkUrl);
+  const hasPaymentLink = paymentLink.enabled;
   const hasBankTransfer = bankTransferEnabled;
   const hasAnyMethod = hasPaymentLink || hasBankTransfer;
 
@@ -178,6 +189,31 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
     return () => window.clearInterval(id);
   }, [linkModalStep, countdownSec]);
 
+  const provisionFundingAccount = useCallback(async (showFeedback = false) => {
+    setProvisioningAccount(true);
+    try {
+      const acct = await apiFetch<PaymonetraDedicatedAccount>('/api/wallet/paymonetra/account', {
+        method: 'POST',
+      });
+      if (acct?.accountNumber) {
+        setPaymonetraAccount(acct);
+        void refreshUser();
+        if (showFeedback) {
+          notify('Your wallet funding account is ready.', 'success');
+        }
+      }
+    } catch (err) {
+      if (showFeedback) {
+        notify(
+          err instanceof Error ? err.message : 'Could not load your funding account yet. Please retry.',
+          'error',
+        );
+      }
+    } finally {
+      setProvisioningAccount(false);
+    }
+  }, [notify, refreshUser]);
+
   const loadWallet = useCallback(async () => {
     try {
       const res = await apiFetch<WalletResponse>('/api/wallet');
@@ -188,13 +224,19 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
       if (res.paymentLink) {
         setPaymentLink(res.paymentLink);
       }
+      if (res.paymonetraAccount) {
+        setPaymonetraAccount(res.paymonetraAccount);
+      } else if (res.paymentLink?.apiConfigured && res.paymentLink.enabled) {
+        // Automatically provision the user's personal permanent wallet funding account once
+        void provisionFundingAccount(false);
+      }
       updateLocalBalance(res.balance);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load wallet', 'error');
     } finally {
       setLoading(false);
     }
-  }, [notify, updateLocalBalance]);
+  }, [notify, provisionFundingAccount, updateLocalBalance]);
 
   useEffect(() => {
     void loadWallet();
@@ -577,99 +619,173 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
             </div>
           ) : (
             <>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
-                Tap a Card to Fund Wallet
-              </p>
+              <div className="space-y-0.5 px-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Wallet Funding Accounts
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Transfer money to the account details on the card below to fund your {siteName} wallet.
+                </p>
+              </div>
 
-              {/* ATM Card 1: Paymonetra Payment Link — tapping opens payment link immediately */}
+              {/* ATM Card 1: Personal Dedicated Wallet Funding Account (No Payment Link) */}
               {hasPaymentLink && (
                 <div className="space-y-2.5 max-w-[380px]">
-                  <a
-                    href={safePaymentLinkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group relative w-full aspect-[1.586/1] rounded-2xl overflow-hidden text-left text-white bg-gradient-to-br from-blue-600 via-blue-700 to-slate-900 border border-blue-400/30 shadow-xl shadow-blue-900/20 p-5 sm:p-6 flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-2xl hover:shadow-blue-700/30 active:scale-[0.99] cursor-pointer"
-                  >
-                    {/* Subtle glossy ATM sheen */}
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -top-16 -right-14 w-52 h-52 rounded-full bg-sky-300/20 blur-2xl"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-20 -left-12 w-48 h-48 rounded-full bg-blue-400/15 blur-2xl"
-                    />
+                  {paymonetraAccount?.accountNumber ? (
+                    <div className="group relative w-full aspect-[1.586/1] rounded-2xl overflow-hidden text-left text-white bg-gradient-to-br from-blue-600 via-blue-700 to-slate-900 border border-blue-400/30 shadow-xl shadow-blue-900/20 p-5 sm:p-6 flex flex-col justify-between">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-16 -right-14 w-52 h-52 rounded-full bg-sky-300/20 blur-2xl"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-20 -left-12 w-48 h-48 rounded-full bg-blue-400/15 blur-2xl"
+                      />
 
-                    {/* Top Row */}
-                    <div className="relative flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-200/90">
-                          {siteName}
-                        </p>
-                        <p className="font-display text-lg font-extrabold tracking-tight leading-tight mt-0.5">
-                          {paymentLink.providerName}
-                        </p>
+                      <div className="relative flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-200/90">
+                            Wallet Funding Account
+                          </p>
+                          <p className="font-display text-lg font-extrabold tracking-tight leading-tight mt-0.5">
+                            {paymonetraAccount.bankName || 'Payrep MFB'}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 text-white backdrop-blur-xs shrink-0">
+                          {paymonetraAccount.mode === 'test' ? 'Test Mode' : 'Fund Wallet'}
+                        </span>
                       </div>
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 text-white backdrop-blur-xs">
-                        {paymentLink.paymentMode === 'test'
-                          ? 'Test Mode'
-                          : paymentLink.apiConfigured
-                            ? 'Live Pay'
-                            : 'Pay Link'}
-                      </span>
-                    </div>
 
-                    {/* Middle Row: EMV Chip + Contactless + Card Number Style */}
-                    <div className="relative space-y-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <CardChip />
-                        <Wifi className="w-5 h-5 rotate-90 text-sky-200/80" />
+                      <div className="relative space-y-2">
+                        <div className="flex items-center gap-2.5">
+                          <CardChip />
+                          <Wifi className="w-5 h-5 rotate-90 text-sky-200/80" />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await copyText(paymonetraAccount.accountNumber);
+                              notify(
+                                'Funding account number copied! Transfer any amount to fund your wallet.',
+                                'success',
+                              );
+                            }}
+                            title="Tap to copy funding account number"
+                            className="font-mono text-xl sm:text-2xl font-extrabold tracking-[0.12em] text-white tabular-nums hover:text-sky-100 transition-colors cursor-pointer"
+                          >
+                            {paymonetraAccount.accountNumber}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await copyText(paymonetraAccount.accountNumber);
+                              notify(
+                                'Funding account number copied! Transfer any amount to fund your wallet.',
+                                'success',
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 border border-white/25 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy</span>
+                          </button>
+                        </div>
                       </div>
-                      <p className="font-mono text-base sm:text-lg font-bold tracking-[0.14em] text-white/95">
-                        {paymentLink.accountNumber
-                          ? maskAccountTail(paymentLink.accountNumber)
-                          : '•••• •••• •••• PAY'}
-                      </p>
-                    </div>
 
-                    {/* Bottom Row */}
-                    <div className="relative flex items-end justify-between gap-2">
-                      <div>
-                        <p className="text-[10px] uppercase tracking-wider text-sky-200/80">
-                          {paymentLink.label}
+                      <div className="relative min-w-0">
+                        <p className="text-[10px] uppercase tracking-wider text-sky-200/90 truncate">
+                          {paymonetraAccount.accountName}
                         </p>
                         <p className="text-xs font-semibold text-white">
-                          Tap card to open {paymentLink.providerName} immediately
+                          Transfer here to fund your wallet automatically
                         </p>
                       </div>
-                      <span className="w-9 h-9 rounded-full bg-white/15 group-hover:bg-white/25 border border-white/25 flex items-center justify-center transition-colors shrink-0">
-                        <ExternalLink className="w-4 h-4 text-white group-hover:translate-x-0.5 transition-transform" />
-                      </span>
                     </div>
-                  </a>
+                  ) : (
+                    <div className="relative w-full aspect-[1.586/1] rounded-2xl overflow-hidden text-left text-white bg-gradient-to-br from-blue-600 via-blue-700 to-slate-900 border border-blue-400/30 shadow-xl shadow-blue-900/20 p-5 sm:p-6 flex flex-col justify-between">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-16 -right-14 w-52 h-52 rounded-full bg-sky-300/20 blur-2xl"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-20 -left-12 w-48 h-48 rounded-full bg-blue-400/15 blur-2xl"
+                      />
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={openPaymentLinkModal}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-950/80 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-sky-300 text-[11px] font-bold transition-colors cursor-pointer"
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      <span>Auto-Credit Form</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLastResult(null);
-                        if (!linkAmountInput) setLinkAmountInput(String(minDeposit));
-                        setLinkModalStep('proof');
-                      }}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>I&apos;ve Paid — Confirm</span>
-                    </button>
-                  </div>
+                      <div className="relative flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-200/90">
+                            Wallet Funding Account
+                          </p>
+                          <p className="font-display text-lg font-extrabold tracking-tight leading-tight mt-0.5">
+                            {paymentLink.bankName || 'Payrep MFB'}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-white/15 border border-white/25 text-white backdrop-blur-xs shrink-0">
+                          {provisioningAccount ? 'Setting Up...' : 'Fund Wallet'}
+                        </span>
+                      </div>
+
+                      <div className="relative space-y-2">
+                        <div className="flex items-center gap-2.5">
+                          <CardChip />
+                          <Wifi className="w-5 h-5 rotate-90 text-sky-200/80" />
+                        </div>
+                        {paymentLink.accountNumber ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-mono text-xl sm:text-2xl font-extrabold tracking-[0.12em] text-white tabular-nums">
+                              {paymentLink.accountNumber}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await copyText(paymentLink.accountNumber);
+                                notify(
+                                  'Funding account number copied! Transfer any amount to fund your wallet.',
+                                  'success',
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 border border-white/25 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy</span>
+                            </button>
+                          </div>
+                        ) : provisioningAccount ? (
+                          <div className="flex items-center gap-2 text-sm font-semibold text-sky-100">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Preparing your personal funding account...</span>
+                          </div>
+                        ) : (
+                          <p className="text-sm font-semibold text-sky-100">
+                            Your personal funding account is not ready yet.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="relative flex items-end justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] uppercase tracking-wider text-sky-200/90 truncate">
+                            {paymentLink.accountName || `${siteName} Wallet Funding`}
+                          </p>
+                          <p className="text-xs font-semibold text-white">
+                            Use this account to fund your wallet
+                          </p>
+                        </div>
+                        {!paymentLink.accountNumber && !provisioningAccount && paymentLink.apiConfigured && (
+                          <button
+                            type="button"
+                            onClick={() => void provisionFundingAccount(true)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 border border-white/25 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -692,14 +808,14 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
                   <div className="relative flex items-start justify-between gap-2">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                        Manual Transfer
+                        Wallet Funding · Manual Transfer
                       </p>
                       <p className="font-display text-lg font-extrabold tracking-tight leading-tight mt-0.5">
                         {bankDetails.bankName}
                       </p>
                     </div>
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/20 border border-blue-400/30 text-sky-300">
-                      Bank
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-500/20 border border-blue-400/30 text-sky-300 shrink-0">
+                      Fund Wallet
                     </span>
                   </div>
 
@@ -719,7 +835,9 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
                         {bankDetails.accountName}
                       </p>
                       <p className="text-xs font-semibold text-slate-200">
-                        {bankExpanded ? 'Hide receipt form' : 'Tap to copy & upload receipt'}
+                        {bankExpanded
+                          ? 'Hide receipt form'
+                          : 'Transfer here to fund wallet · Tap to upload receipt'}
                       </p>
                     </div>
                     <span className="w-9 h-9 rounded-full bg-white/10 group-hover:bg-blue-600/80 border border-white/15 flex items-center justify-center transition-colors shrink-0">

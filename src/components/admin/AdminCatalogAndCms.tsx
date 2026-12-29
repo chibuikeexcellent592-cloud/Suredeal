@@ -8119,7 +8119,7 @@ export function AdminCommsAndSettingsPanel({
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, paymentLinkUrl: e.target.value })
                 }
-                placeholder="https://pay.paymonetra.com/l/84c378a094fb14"
+                placeholder="https://pay.paymonetra.com/l/128c12212515f6"
                 className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
               />
             </div>

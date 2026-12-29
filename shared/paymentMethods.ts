@@ -1,8 +1,12 @@
-export const DEFAULT_PAYMENT_LINK_URL = 'https://pay.paymonetra.com/l/84c378a094fb14';
+export const DEFAULT_PAYMENT_LINK_URL = 'https://pay.paymonetra.com/l/128c12212515f6';
+const LEGACY_PAYMENT_LINK_URLS = new Set([
+  'https://paymonetra.com/user/pay-me?user=GEHB3AVIAD',
+  'https://pay.paymonetra.com/l/84c378a094fb14',
+]);
 export const DEFAULT_PAYMENT_LINK_PROVIDER = 'Paymonetra';
 export const DEFAULT_PAYMENT_LINK_LABEL = 'Payment Link';
 export const DEFAULT_PAYMENT_LINK_NOTE =
-  'You will be taken to Paymonetra’s secure checkout page with a bank account to pay into. Send exactly the amount shown there, including the kobo — that is how your payment is matched.';
+  'Transfer to your dedicated Paymonetra bank account below and your wallet will be credited automatically in seconds.';
 export const DEFAULT_PAYMENT_LINK_EXPIRY_MINUTES = 20;
 
 export type WalletPaymentMethod = 'bank_transfer' | 'payment_link';
@@ -13,6 +17,7 @@ export type WalletPaymentMethod = 'bank_transfer' | 'payment_link';
 export function sanitizePaymentLinkUrl(raw: unknown): string {
   const trimmed = String(raw || '').trim().slice(0, 500);
   if (!trimmed) return '';
+  if (LEGACY_PAYMENT_LINK_URLS.has(trimmed)) return DEFAULT_PAYMENT_LINK_URL;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {

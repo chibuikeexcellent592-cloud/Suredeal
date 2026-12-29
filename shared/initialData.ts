@@ -157,7 +157,7 @@ export function createInitialDatabaseState(
       bankAccountName: 'UCHECHI BLESSING OJI',
       bankTransferEnabled: true,
       paymentLinkEnabled: true,
-      paymentLinkUrl: 'https://pay.paymonetra.com/l/84c378a094fb14',
+      paymentLinkUrl: 'https://pay.paymonetra.com/l/128c12212515f6',
       paymentLinkProviderName: 'Paymonetra',
       paymentLinkLabel: 'Pay Online (Payment Link)',
       paymentLinkNote:

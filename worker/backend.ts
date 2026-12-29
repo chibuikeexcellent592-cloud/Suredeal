@@ -1493,16 +1493,116 @@ export class SureDealStoreDO {
                   t.merchantReference === normalized.reference))),
         );
 
-        if (!tx) {
-          return okJson({ ok: true, matched: false });
-        }
-
         const isSuccessEvent =
           eventName === 'collection.success' ||
           eventName.includes('paid') ||
           eventName.includes('success') ||
           eventName.includes('completed') ||
           isPaymonetraPaidStatus(normalized.status);
+
+        if (!tx) {
+          // Quickstart Step 3 & Step 5: Permanent dedicated customer account transfer (no checkout session)
+          const secretKey = (this.env.PAYMONETRA_SECRET_KEY || '').trim();
+          const keyMode = getPaymonetraKeyMode(secretKey);
+          const payloadMode = String(body.mode || normalized.mode || '').trim().toLowerCase();
+          if (payloadMode && keyMode && payloadMode !== keyMode) {
+            return okJson({ ok: true, matched: false, skipped: 'mode_mismatch' });
+          }
+
+          if (isSuccessEvent && normalized.customerReference && normalized.reference) {
+            const targetUser = db.users.find(
+              (u) =>
+                u.id === normalized.customerReference ||
+                u.paymonetraCustomerRef === normalized.customerReference,
+            );
+            if (targetUser) {
+              const expectedCurrency = (db.settings.currencyCode || 'NGN').toUpperCase();
+              if (normalized.currency && normalized.currency !== expectedCurrency) {
+                return okJson({ ok: true, matched: true, skipped: 'currency_mismatch' });
+              }
+              const creditAmount = Math.round(
+                Number(normalized.amountReceived > 0 ? normalized.amountReceived : normalized.amount) * 100,
+              ) / 100;
+              if (!Number.isFinite(creditAmount) || creditAmount <= 0) {
+                return okJson({ ok: true, matched: true, skipped: 'invalid_amount' });
+              }
+
+              const now = new Date().toISOString();
+              const modeLabel: PaymonetraMode = keyMode || (payloadMode === 'test' ? 'test' : 'live');
+              const claimed = this.claimPaymonetraCredit(
+                normalized.reference,
+                normalized.reference,
+                targetUser.id,
+                creditAmount,
+                modeLabel,
+                now,
+              );
+              if (!claimed) {
+                return okJson({ ok: true, matched: true, outcome: 'already_verified' });
+              }
+
+              const txId = makeId('dep');
+              const newTx: DatabaseState['transactions'][number] = {
+                id: txId,
+                userId: targetUser.id,
+                userName: targetUser.name,
+                userEmail: targetUser.email,
+                type: 'deposit',
+                paymentMethod: 'payment_link',
+                amount: creditAmount,
+                amountRequested: creditAmount,
+                amountReceived: creditAmount,
+                currency: normalized.currency || 'NGN',
+                paymentMode: modeLabel,
+                status: 'verified',
+                description: `Paymonetra Bank Transfer${normalized.payerName ? ` from ${normalized.payerName}` : ''} (${normalized.reference})`,
+                externalReference: normalized.reference,
+                merchantReference: normalized.customerReference,
+                virtualAccountNumber: normalized.accountNumber || targetUser.paymonetraAccountNumber,
+                virtualAccountName: targetUser.paymonetraAccountName,
+                virtualBankName: targetUser.paymonetraBankName || 'Payrep MFB',
+                webhookEvent: eventName || 'collection.success',
+                verifiedAt: now,
+                adminNote: [
+                  `Auto-credited via Paymonetra dedicated account (${modeLabel} mode)`,
+                  normalized.feeAmount > 0 ? `Fee: ${db.settings.currencySymbol}${normalized.feeAmount.toLocaleString()}` : '',
+                  normalized.netAmount > 0 ? `Net: ${db.settings.currencySymbol}${normalized.netAmount.toLocaleString()}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                createdAt: normalized.paidAt || now,
+              };
+              db.transactions.unshift(newTx);
+              targetUser.balance = Math.round((targetUser.balance + creditAmount) * 100) / 100;
+              this.creditReferrerOnFirstVerifiedDeposit(targetUser, now);
+              this.recordAccountingEntry({
+                kind: 'transaction',
+                sourceId: txId,
+                category: 'deposit',
+                userId: targetUser.id,
+                userName: targetUser.name,
+                userEmail: targetUser.email,
+                title: 'WALLET DEPOSIT',
+                detail: `${newTx.description} (${modeLabel.toUpperCase()} auto-credit)`,
+                amount: creditAmount,
+                status: 'verified',
+                createdAt: now,
+              });
+              db.notifications.unshift({
+                id: makeId('ntf'),
+                title: 'Wallet Credited',
+                message: `Your bank transfer of ${db.settings.currencySymbol}${creditAmount.toLocaleString()} (${normalized.reference}) has been received and credited to your wallet.`,
+                type: 'success',
+                targetUserId: targetUser.id,
+                readBy: [],
+                createdAt: now,
+              });
+              this.persistKeys('users', 'transactions', 'accountingRecords', 'notifications');
+              return okJson({ ok: true, matched: true, outcome: 'verified', txId });
+            }
+          }
+          return okJson({ ok: true, matched: false });
+        }
         const isFailureEvent =
           eventName.includes('fail') ||
           eventName.includes('expire') ||
@@ -2932,11 +3032,14 @@ export class SureDealStoreDO {
         );
       }
 
-      // --- WALLET & DEPOSIT (BANK TRANSFER + PAYMENT LINK) ---
+      // --- WALLET & DEPOSIT (DEDICATED VIRTUAL ACCOUNT + PAYMENT LINK + BANK TRANSFER) ---
       if (method === 'GET' && pathname === '/api/wallet') {
         const transactions = db.transactions.filter((t) => t.userId === currentUser.id);
         const paymentCfg = resolvePaymentMethodsConfig(db.settings);
         const keyMode = getPaymonetraKeyMode(this.env.PAYMONETRA_SECRET_KEY || '');
+        const hasValidAccount =
+          Boolean(currentUser.paymonetraAccountNumber) &&
+          (!keyMode || !currentUser.paymonetraAccountMode || currentUser.paymonetraAccountMode === keyMode);
         return okJson({
           balance: currentUser.balance,
           minimumDeposit: db.settings.minimumDeposit,
@@ -2946,6 +3049,16 @@ export class SureDealStoreDO {
             apiConfigured: Boolean(keyMode),
             paymentMode: keyMode || undefined,
           },
+          paymonetraAccount: hasValidAccount
+            ? {
+                accountNumber: currentUser.paymonetraAccountNumber || '',
+                accountName: currentUser.paymonetraAccountName || '',
+                bankName: currentUser.paymonetraBankName || 'Payrep MFB',
+                customerReference: currentUser.paymonetraCustomerRef || currentUser.id,
+                status: currentUser.paymonetraAccountStatus || 'active',
+                mode: currentUser.paymonetraAccountMode || keyMode || 'live',
+              }
+            : null,
           bankDetails: {
             bankName: db.settings.bankName,
             accountNumber: db.settings.bankAccountNumber,
@@ -2953,6 +3066,90 @@ export class SureDealStoreDO {
           },
           transactions,
         });
+      }
+
+      // Quickstart Step 3: Issue or retrieve a permanent dedicated Paymonetra virtual account per user
+      if (method === 'POST' && pathname === '/api/wallet/paymonetra/account') {
+        if (!this.checkRateLimit(`pm_acct:${currentUser.id}`, 8, 60_000)) {
+          return errJson('Too many requests. Please wait a minute and try again.', 429);
+        }
+        const secretKey = (this.env.PAYMONETRA_SECRET_KEY || '').trim();
+        const keyMode = getPaymonetraKeyMode(secretKey);
+        if (!keyMode) {
+          return errJson('Paymonetra API key is not configured on the server.', 503);
+        }
+        if (
+          currentUser.paymonetraAccountNumber &&
+          (!currentUser.paymonetraAccountMode || currentUser.paymonetraAccountMode === keyMode)
+        ) {
+          return okJson({
+            accountNumber: currentUser.paymonetraAccountNumber,
+            accountName: currentUser.paymonetraAccountName || '',
+            bankName: currentUser.paymonetraBankName || 'Payrep MFB',
+            customerReference: currentUser.paymonetraCustomerRef || currentUser.id,
+            status: currentUser.paymonetraAccountStatus || 'active',
+            mode: currentUser.paymonetraAccountMode || keyMode,
+          });
+        }
+
+        const custRef = currentUser.paymonetraCustomerRef || currentUser.id;
+        try {
+          const apiRes = await fetch(`${PAYMONETRA_API_BASE}/customer_accounts`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              customer_reference: custRef,
+              customer_name: currentUser.name || 'SureDeal User',
+              customer_email: currentUser.email,
+              customer_phone: '08000000000',
+            }),
+          });
+          const rawText = await apiRes.text();
+          let parsedJson: Record<string, unknown> = {};
+          try {
+            parsedJson = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+          } catch {
+            parsedJson = {};
+          }
+          if (!apiRes.ok) {
+            const errObj = parsedJson.error as Record<string, unknown> | undefined;
+            return errJson(
+              String(errObj?.message || 'Unable to create dedicated Paymonetra account right now.'),
+              502,
+            );
+          }
+
+          const pm = normalizePaymonetraPayload(parsedJson, 0, custRef);
+          if (!pm.accountNumber) {
+            return errJson('Paymonetra did not return an account number. Please try again.', 502);
+          }
+
+          currentUser.paymonetraAccountNumber = pm.accountNumber;
+          currentUser.paymonetraAccountName = pm.accountName || `MONETRA - ${db.settings.siteName}`;
+          currentUser.paymonetraBankName = pm.bankName || 'Payrep MFB';
+          currentUser.paymonetraCustomerRef = pm.customerReference || custRef;
+          currentUser.paymonetraAccountMode = keyMode;
+          currentUser.paymonetraAccountStatus = pm.status || 'active';
+          this.persistKeys('users');
+
+          return okJson(
+            {
+              accountNumber: currentUser.paymonetraAccountNumber,
+              accountName: currentUser.paymonetraAccountName,
+              bankName: currentUser.paymonetraBankName,
+              customerReference: currentUser.paymonetraCustomerRef,
+              status: currentUser.paymonetraAccountStatus,
+              mode: keyMode,
+            },
+            apiRes.status === 201 ? 201 : 200,
+          );
+        } catch {
+          return errJson('Could not reach Paymonetra right now. Please try again shortly.', 502);
+        }
       }
 
       if (method === 'POST' && pathname === '/api/wallet/paymonetra/init') {
