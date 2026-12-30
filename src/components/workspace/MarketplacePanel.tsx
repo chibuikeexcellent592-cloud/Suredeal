@@ -109,15 +109,23 @@ function mergeWithCatalogMedia(
 ): MarketplaceListing[] {
   if (!catalogItems.length) return cached;
   const byId = new Map(catalogItems.map((c) => [c.id, c]));
-  return cached.map((item) => {
+  let changed = false;
+  const merged = cached.map((item) => {
     const fresh = byId.get(item.id);
     if (!fresh) return item;
+    const nextImage = item.imageUrl || fresh.imageUrl || '';
+    const nextLogo = item.logoUrl || fresh.logoUrl || '';
+    if (nextImage === (item.imageUrl || '') && nextLogo === (item.logoUrl || '')) {
+      return item;
+    }
+    changed = true;
     return {
       ...item,
-      imageUrl: item.imageUrl || fresh.imageUrl || '',
-      logoUrl: item.logoUrl || fresh.logoUrl || '',
+      imageUrl: nextImage,
+      logoUrl: nextLogo,
     };
   });
+  return changed ? merged : cached;
 }
 
 function ProductCoverBanner({
@@ -264,39 +272,38 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const savedStorageKey = `suredeal_saved_${user?.id || 'guest'}`;
 
   const initialCache = useMemo(() => readMarketplaceCache(), []);
-  const catalogCategories = catalog?.marketplaceCategories || [];
-  const catalogListings = catalog?.marketplaceListings || [];
+  const catalogCategories = catalog?.marketplaceCategories;
+  const catalogListings = catalog?.marketplaceListings;
   const [tab, setTab] = useState<'store' | 'vault'>('store');
   const [categories, setCategories] = useState<MarketplaceCategory[]>(() =>
-    initialCache?.categories?.length ? initialCache.categories : catalogCategories,
+    initialCache?.categories?.length ? initialCache.categories : catalogCategories || [],
   );
   const [listings, setListings] = useState<MarketplaceListing[]>(() => {
     if (initialCache?.listings?.length) {
-      return mergeWithCatalogMedia(initialCache.listings, catalogListings);
+      return mergeWithCatalogMedia(initialCache.listings, catalogListings || []);
     }
-    return catalogListings;
+    return catalogListings || [];
   });
   const [vault, setVault] = useState<VaultItem[]>(() => initialCache?.vault || []);
   const [loadingInitial, setLoadingInitial] = useState<boolean>(
     () =>
       !(initialCache && initialCache.listings.length > 0) &&
-      catalogListings.length === 0,
+      !(catalogListings && catalogListings.length > 0),
   );
 
   // Sync instantly from public catalog and restore any stripped images
   useEffect(() => {
-    if (catalogCategories.length > 0 && categories.length === 0) {
-      setCategories(catalogCategories);
+    if (catalogCategories && catalogCategories.length > 0) {
+      setCategories((prev) => (prev.length === 0 ? catalogCategories : prev));
     }
-    if (catalogListings.length > 0) {
-      if (listings.length === 0) {
-        setListings(catalogListings);
-        setLoadingInitial(false);
-      } else if (listings.some((l) => !l.imageUrl || !l.logoUrl)) {
-        setListings((prev) => mergeWithCatalogMedia(prev, catalogListings));
-      }
+    if (catalogListings && catalogListings.length > 0) {
+      setListings((prev) => {
+        if (prev.length === 0) return catalogListings;
+        return mergeWithCatalogMedia(prev, catalogListings);
+      });
+      setLoadingInitial(false);
     }
-  }, [catalogCategories, catalogListings, categories.length, listings]);
+  }, [catalogCategories, catalogListings]);
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedChip, setSelectedChip] = useState<string>('All');
