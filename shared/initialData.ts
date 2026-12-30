@@ -627,25 +627,25 @@ export function createInitialDatabaseState(
     tutorials: [
       {
         id: 'tut_moniepoint',
-        title: 'How to Fund Your Wallet via Moniepoint Bank Transfer',
+        title: 'How to Fund Your Wallet Automatically (Payrep MFB)',
         category: 'Wallet & Funding',
         duration: '2 min read',
         summary:
-          'Step-by-step guide to transferring Naira (₦) to Moniepoint 7031537390 and uploading your receipt for Team inspection.',
+          'Copy your personal Payrep MFB account number from the blue funding card in Wallet and transfer any amount for automatic instant credit.',
         content:
-          '1. Open Wallet & Fund in your left navigation.\n2. Copy the official Moniepoint account number: 7031537390 (Account Name: UCHECHI BLESSING OJI).\n3. Complete your Naira transfer from any Nigerian bank app.\n4. Take a clear screenshot of the successful receipt showing the amount, date, and beneficiary.\n5. Upload the screenshot in SureDeal Store and click Submit Deposit.',
+          '1. Open Wallet & Fund from your menu.\n2. Look at your blue Payrep MFB funding card and copy your personal dedicated account number.\n3. Open any Nigerian bank app and transfer the amount you want to fund your wallet with.\n4. Your SureDeal Store wallet credits automatically within seconds — no receipt upload needed.\n5. If you ever use the Manual Transfer card instead, upload your clear payment screenshot and our team will verify and credit your wallet.',
         videoUrl: '',
         createdAt: now,
       },
       {
         id: 'tut_sms_otp',
-        title: 'Renting Virtual SMS Numbers & Instant Refund Protection',
-        category: 'SMS Verification',
-        duration: '3 min read',
+        title: 'How to Buy Virtual Numbers & Receive OTP Codes',
+        category: 'Buy Number',
+        duration: '2 min read',
         summary:
-          'How to choose the right country carrier, receive OTP codes within seconds, and use auto-refund if you cancel before arrival.',
+          'Pick a country, choose your app service, tap a live price tier button, and receive your OTP instantly in My Orders with full refund protection.',
         content:
-          '1. Navigate to SMS Numbers in your workspace.\n2. Pick the target app (WhatsApp, Telegram, Google, OpenAI, etc.) and select your preferred country carrier.\n3. Click Rent Virtual Number to activate a 15-minute dedicated session.\n4. Enter the assigned number into your app and watch the live SMS inbox for your OTP code.\n5. If no OTP arrives, click Cancel & Refund to return 100% of the Naira fee back to your wallet.',
+          '1. Open Buy Number from your menu.\n2. Step 1 — Select your preferred country from the list (or search by country name).\n3. Step 2 — Select the app or platform you want to verify (e.g. WhatsApp, Telegram, Google, OpenAI).\n4. Step 3 — Tap any available live price option sorted from lowest to highest. Your order opens automatically in My Orders.\n5. Copy your assigned phone number into the app and wait for the live OTP code to appear. You can tap Check OTP, Request Another SMS, or Cancel & Refund if no code arrives.',
         videoUrl: '',
         createdAt: now,
       },
@@ -732,12 +732,32 @@ export function mergeParsedDatabaseState(
     title: scrubBrand(n.title),
     message: scrubBrand(n.message),
   }));
-  const migratedTutorials = (parsed.tutorials ?? defaults.tutorials).map((t) => ({
-    ...t,
-    title: scrubBrand(t.title),
-    summary: scrubBrand(t.summary).replace(/automated AI inspection/gi, 'Team inspection'),
-    content: scrubBrand(t.content).replace(/automated AI inspection/gi, 'Team inspection'),
-  }));
+  const defaultWalletTut = defaults.tutorials[0];
+  const defaultSmsTut = defaults.tutorials[1];
+  const migratedTutorials = (parsed.tutorials ?? defaults.tutorials).map((t) => {
+    const rawTitle = scrubBrand(t.title);
+    const rawSummary = scrubBrand(t.summary).replace(/automated AI inspection/gi, 'Team inspection');
+    const rawContent = scrubBrand(t.content).replace(/automated AI inspection/gi, 'Team inspection');
+    // Upgrade legacy unmodified stock tutorials to the new automatic funding & Buy Number flows
+    if (
+      t.id === 'tut_moniepoint' &&
+      (rawContent.includes('7031537390') || rawTitle.includes('Moniepoint Bank Transfer'))
+    ) {
+      return { ...t, ...defaultWalletTut, createdAt: t.createdAt || defaultWalletTut.createdAt };
+    }
+    if (
+      t.id === 'tut_sms_otp' &&
+      (rawContent.includes('Click Rent Virtual Number') || rawTitle.includes('Renting Virtual SMS Numbers'))
+    ) {
+      return { ...t, ...defaultSmsTut, createdAt: t.createdAt || defaultSmsTut.createdAt };
+    }
+    return {
+      ...t,
+      title: rawTitle,
+      summary: rawSummary,
+      content: rawContent,
+    };
+  });
 
   // Backfill immutable accounting archive once if upgrading from a store without accountingRecords
   let accountingRecords = Array.isArray(parsed.accountingRecords) ? parsed.accountingRecords : [];

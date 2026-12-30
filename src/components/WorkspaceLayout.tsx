@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { apiFetch, formatNaira } from '../lib/api';
+import { apiFetch, formatNaira, resolveApiUrl } from '../lib/api';
 import { getSectionIconComponent } from '../lib/sectionIcons';
 import { BrandLogo } from './BrandLogo';
 import { BrandNameText } from './BrandNameText';
@@ -44,7 +44,11 @@ import { SiteFooter } from './SiteFooter';
 import { UserAvatar } from './UserAvatar';
 import { WelcomeAnnouncementModal } from './WelcomeAnnouncementModal';
 import { BoostingPanel } from './workspace/BoostingPanel';
-import { CustomSectionPanel, MarketplacePanel } from './workspace/MarketplacePanel';
+import {
+  CustomSectionPanel,
+  MarketplacePanel,
+  writeMarketplaceCache,
+} from './workspace/MarketplacePanel';
 import { OrdersPanel } from './workspace/OrdersPanel';
 import { OverviewPanel } from './workspace/OverviewPanel';
 import { ReferralPanel } from './workspace/ReferralPanel';
@@ -57,10 +61,26 @@ import {
 } from './workspace/SupportAndMorePanels';
 import { TransactionsPanel } from './workspace/TransactionsPanel';
 import { WalletPanel, writeWalletCache } from './workspace/WalletPanel';
+import type { MarketplaceCategory, MarketplaceListing } from '../types';
 
 interface WorkspaceLayoutProps {
   onBackHome: () => void;
   onOpenAdmin?: () => void;
+}
+
+const LAST_ACTIVE_STORAGE_KEY = 'suredeal_last_active_at';
+const IDLE_HOME_TIMEOUT_MS = 15 * 60 * 1000;
+
+function isReturnedAfterLongAbsence(): boolean {
+  try {
+    const raw = window.localStorage.getItem(LAST_ACTIVE_STORAGE_KEY);
+    if (!raw) return false;
+    const lastActive = Number(raw);
+    if (!Number.isFinite(lastActive) || lastActive <= 0) return false;
+    return Date.now() - lastActive >= IDLE_HOME_TIMEOUT_MS;
+  } catch {
+    return false;
+  }
 }
 
 export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProps) {
@@ -68,8 +88,14 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
   const [activeTab, setActiveTab] = useState<string>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
+      // Always keep Paymonetra redirect returns on wallet
+      if (params.get('paymonetra_ref')) return 'wallet';
+      // If user was away too long (15+ min), redirect straight back to Home (overview)
+      if (isReturnedAfterLongAbsence()) {
+        window.localStorage.setItem('suredeal_workspace_tab', 'overview');
+        return 'overview';
+      }
       const urlTab = (params.get('tab') || '').trim();
-      if (params.get('paymonetra_ref') || urlTab === 'wallet') return 'wallet';
       if (urlTab) return urlTab;
       const saved = window.localStorage.getItem('suredeal_workspace_tab');
       if (saved) return saved;
@@ -80,6 +106,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
   });
   const lastCountsFetchRef = useRef(0);
   const walletPrefetchedForRef = useRef<string | null>(null);
+  const mpPrefetchedForRef = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -94,6 +121,50 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     }
   }, [activeTab]);
 
+  // Track user leave / idle timestamp and return to Home (overview) if away >= 15 min
+  useEffect(() => {
+    let lastTouch = 0;
+    const recordActivity = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastTouch < 15000) return;
+      lastTouch = now;
+      try {
+        window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    recordActivity(true);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        recordActivity(true);
+      } else if (document.visibilityState === 'visible') {
+        if (isReturnedAfterLongAbsence()) {
+          setActiveTab('overview');
+        }
+        recordActivity(true);
+      }
+    };
+    const handleLeave = () => recordActivity(true);
+    const handleInteraction = () => recordActivity(false);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleLeave);
+    window.addEventListener('beforeunload', handleLeave);
+    window.addEventListener('pointerdown', handleInteraction, { passive: true });
+    window.addEventListener('keydown', handleInteraction, { passive: true });
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleLeave);
+      window.removeEventListener('beforeunload', handleLeave);
+      window.removeEventListener('pointerdown', handleInteraction);
+      window.removeEventListener('keydown', handleInteraction);
+    };
+  }, []);
+
   // Quietly prefetch wallet payload once per user so the Payrep MFB funding card loads instantaneously
   useEffect(() => {
     const uid = user?.id;
@@ -106,6 +177,36 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
         })
         .catch(() => {});
     }, 350);
+    return () => window.clearTimeout(timer);
+  }, [user?.id]);
+
+  // Quietly prefetch marketplace catalog & warm cover/logo image cache for instant opening
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid || mpPrefetchedForRef.current === uid) return;
+    mpPrefetchedForRef.current = uid;
+    const timer = window.setTimeout(() => {
+      apiFetch<{
+        categories: MarketplaceCategory[];
+        listings: MarketplaceListing[];
+      }>('/api/marketplace/listings')
+        .then((res) => {
+          writeMarketplaceCache(res.categories, res.listings);
+          // Warm browser cache for visible covers & logos so Marketplace opens instantly
+          const preloadUrls = new Set<string>();
+          for (const item of res.listings.slice(0, 12)) {
+            if (item.imageUrl) preloadUrls.add(resolveApiUrl(item.imageUrl));
+            if (item.logoUrl) preloadUrls.add(resolveApiUrl(item.logoUrl));
+          }
+          preloadUrls.forEach((url) => {
+            if (!url) return;
+            const img = new Image();
+            img.decoding = 'async';
+            img.src = url;
+          });
+        })
+        .catch(() => {});
+    }, 150);
     return () => window.clearTimeout(timer);
   }, [user?.id]);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -666,7 +767,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
             )}
             {activeTab === 'referral' && <ReferralPanel />}
             {activeTab === 'sms' && <SmsPanel onFundWallet={() => selectTab('wallet')} />}
-            {activeTab === 'boosting' && <BoostingPanel />}
+            {activeTab === 'boosting' && <BoostingPanel onNavigate={selectTab} />}
             {activeTab === 'marketplace' && (
               <MarketplacePanel onOpenOrders={() => selectTab('orders')} />
             )}

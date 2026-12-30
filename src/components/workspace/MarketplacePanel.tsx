@@ -62,7 +62,7 @@ function readMarketplaceCache(): CachedMarketplace | null {
   }
 }
 
-function writeMarketplaceCache(
+export function writeMarketplaceCache(
   categories: MarketplaceCategory[],
   listings: MarketplaceListing[],
 ) {
@@ -94,11 +94,13 @@ function ProductCoverBanner({
   imageUrl,
   popularTag,
   variant = 'compact',
+  priority = false,
 }: {
   title: string;
   imageUrl?: string;
   popularTag?: string;
   variant?: 'compact' | 'medium' | 'large' | 'card' | 'modal' | 'page';
+  priority?: boolean;
 }) {
   const heightClass =
     variant === 'page'
@@ -118,6 +120,7 @@ function ProductCoverBanner({
         src={imageUrl || ''}
         alt={title}
         fallbackTitle={title}
+        priority={priority}
         className="w-full h-full object-cover object-center block"
       />
       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/15 via-transparent to-transparent pointer-events-none" />
@@ -160,7 +163,8 @@ function ProductInlineLogo({
         <img
           src={logoUrl}
           alt={`${title} logo`}
-          loading="lazy"
+          loading="eager"
+          fetchPriority="high"
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
@@ -229,17 +233,32 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const savedStorageKey = `suredeal_saved_${user?.id || 'guest'}`;
 
   const initialCache = useMemo(() => readMarketplaceCache(), []);
+  const catalogCategories = catalog?.marketplaceCategories || [];
+  const catalogListings = catalog?.marketplaceListings || [];
   const [tab, setTab] = useState<'store' | 'vault'>('store');
-  const [categories, setCategories] = useState<MarketplaceCategory[]>(
-    () => initialCache?.categories || [],
+  const [categories, setCategories] = useState<MarketplaceCategory[]>(() =>
+    initialCache?.categories?.length ? initialCache.categories : catalogCategories,
   );
-  const [listings, setListings] = useState<MarketplaceListing[]>(
-    () => initialCache?.listings || [],
+  const [listings, setListings] = useState<MarketplaceListing[]>(() =>
+    initialCache?.listings?.length ? initialCache.listings : catalogListings,
   );
   const [vault, setVault] = useState<VaultItem[]>([]);
   const [loadingInitial, setLoadingInitial] = useState<boolean>(
-    () => !initialCache || initialCache.listings.length === 0,
+    () =>
+      !(initialCache && initialCache.listings.length > 0) &&
+      catalogListings.length === 0,
   );
+
+  // Sync instantly from public catalog if it arrives before /api/marketplace/listings
+  useEffect(() => {
+    if (catalogCategories.length > 0 && categories.length === 0) {
+      setCategories(catalogCategories);
+    }
+    if (catalogListings.length > 0 && listings.length === 0) {
+      setListings(catalogListings);
+      setLoadingInitial(false);
+    }
+  }, [catalogCategories, catalogListings, categories.length, listings.length]);
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedChip, setSelectedChip] = useState<string>('All');
@@ -518,6 +537,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                     : undefined
                 }
                 variant="page"
+                priority
               />
 
               <div className="p-5 sm:p-7 space-y-6">
@@ -1096,7 +1116,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
 
                   {/* Responsive 3× Product Card Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                    {items.map((item) => {
+                    {items.map((item, idx) => {
                       const flash = applyFlashSaleDiscount(item.price, catalog?.settings, 'marketplace');
                       return (
                       <article
@@ -1110,6 +1130,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                           title={item.title}
                           imageUrl={item.imageUrl}
                           variant="medium"
+                          priority={idx < 9}
                           popularTag={
                             catalog?.settings?.showPopularBadges !== false
                               ? item.popularTag

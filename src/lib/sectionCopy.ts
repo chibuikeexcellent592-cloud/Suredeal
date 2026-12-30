@@ -13,9 +13,9 @@ export const SECTION_COPY_DEFAULTS = {
   dashboardFundButtonLabel: 'Add Funds',
   dashboardHistoryButtonLabel: 'History',
 
-  walletPageTitle: 'Wallet & {{BANK}} Funding',
+  walletPageTitle: 'Wallet & Funding',
   walletPageSubtitle:
-    'Transfer Naira ({{SYMBOL}}) to our official {{BANK}} account and upload your receipt for instant Team verification.',
+    'Transfer Naira ({{SYMBOL}}) to your personal Payrep MFB account on the blue card below for automatic instant credit, or use manual transfer receipt upload as a backup.',
   walletNoticeText: '',
   walletCardHeader: 'Official Funding Account',
   walletFormTitle: 'Submit Transfer Receipt',
@@ -29,13 +29,13 @@ export const SECTION_COPY_DEFAULTS = {
   marketplacePausedText:
     'Marketplace & Vault purchases are temporarily paused by our team. Previously purchased Vault items remain accessible.',
 
-  smsTitle: 'Virtual SMS Verification',
+  smsTitle: 'Virtual Number',
   smsSubtitle:
-    'Rent dedicated 15-minute numbers for OTP verification with automatic instant refund if cancelled before delivery.',
+    'Choose a country and service, then tap any live price tier to get a virtual OTP number instantly with full refund protection if cancelled before delivery.',
   smsSessionNote:
-    '15-minute active session · Automatic instant refund if cancelled before OTP arrival',
-  smsInboxTitle: 'Active Numbers & OTP Inbox',
-  smsRentButtonLabel: 'Rent Virtual Number',
+    'Tap a live price to purchase · Automatic refund if cancelled before OTP arrives',
+  smsInboxTitle: 'My Orders & OTP Inbox',
+  smsRentButtonLabel: 'Buy Number',
   smsPausedText:
     'Virtual SMS verification orders are temporarily paused by our team. You can still view active numbers and refunds below.',
 
@@ -46,6 +46,9 @@ export const SECTION_COPY_DEFAULTS = {
   boostingEmptyText: 'No boosting campaigns placed yet.',
   boostingPausedText:
     'Social Media Boosting orders are temporarily paused by our team. Existing orders continue updating below.',
+  boostingDevTitle: 'Boosting Services — Under Development',
+  boostingDevMessage:
+    'We are upgrading our social media boosting engine to deliver faster speed, better retention, and smoother tracking. Buy Number and Marketplace are fully live while we finish this upgrade.',
 
   ordersTitle: 'My Orders & Delivery History',
   ordersSubtitle:
@@ -64,7 +67,7 @@ export const SECTION_COPY_DEFAULTS = {
     'Your bonus is automatically credited to your wallet the moment your invited friend completes their first verified deposit.',
 
   tutorialsTitle: 'Tutorials & Guides',
-  tutorialsSubtitle: 'Learn how to fund via {{BANK}}, rent OTP numbers, and activate Vault tools.',
+  tutorialsSubtitle: 'Learn how to fund your wallet automatically, buy virtual OTP numbers, and use Marketplace tools.',
   supportTitle: 'Support Desk',
   supportSubtitle:
     'Open a ticket for receipt audits, order assistance, or custom asset requests.',

@@ -8,6 +8,7 @@ interface SafeImageProps {
   className?: string;
   fallbackTitle?: string;
   smartFit?: boolean;
+  priority?: boolean;
 }
 
 export function SafeImage({
@@ -16,6 +17,7 @@ export function SafeImage({
   className = '',
   fallbackTitle,
   smartFit = false,
+  priority = false,
 }: SafeImageProps) {
   const resolvedSrc = resolveApiUrl(src);
   const [failed, setFailed] = useState(false);
@@ -50,7 +52,8 @@ export function SafeImage({
     <img
       src={resolvedSrc}
       alt={alt}
-      loading="lazy"
+      loading={priority ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : undefined}
       decoding="async"
       referrerPolicy="no-referrer"
       onLoad={(e) => {

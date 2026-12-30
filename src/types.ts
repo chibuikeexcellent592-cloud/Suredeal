@@ -334,6 +334,8 @@ export interface PlatformSettings {
   boostingHistoryTitle?: string;
   boostingEmptyText?: string;
   boostingPausedText?: string;
+  boostingDevTitle?: string;
+  boostingDevMessage?: string;
 
   ordersTitle?: string;
   ordersSubtitle?: string;

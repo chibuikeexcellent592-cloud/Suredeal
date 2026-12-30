@@ -59,6 +59,8 @@ type CopyFormState = {
   boostingHistoryTitle: string;
   boostingEmptyText: string;
   boostingPausedText: string;
+  boostingDevTitle: string;
+  boostingDevMessage: string;
 
   ordersTitle: string;
   ordersSubtitle: string;
@@ -147,6 +149,8 @@ function buildCopyState(s: PlatformSettings): CopyFormState {
     boostingHistoryTitle: str(s.boostingHistoryTitle, SECTION_COPY_DEFAULTS.boostingHistoryTitle),
     boostingEmptyText: str(s.boostingEmptyText, SECTION_COPY_DEFAULTS.boostingEmptyText),
     boostingPausedText: str(s.boostingPausedText, SECTION_COPY_DEFAULTS.boostingPausedText),
+    boostingDevTitle: str(s.boostingDevTitle, SECTION_COPY_DEFAULTS.boostingDevTitle),
+    boostingDevMessage: str(s.boostingDevMessage, SECTION_COPY_DEFAULTS.boostingDevMessage),
 
     ordersTitle: str(s.ordersTitle, SECTION_COPY_DEFAULTS.ordersTitle),
     ordersSubtitle: str(s.ordersSubtitle, SECTION_COPY_DEFAULTS.ordersSubtitle),
@@ -726,6 +730,29 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
                   onChange={(e) => setForm({ ...form, boostingPausedText: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                 />
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">
+                  Under Development Screen
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Under Development Headline</label>
+                  <input
+                    type="text"
+                    value={form.boostingDevTitle}
+                    onChange={(e) => setForm({ ...form, boostingDevTitle: e.target.value })}
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Under Development Message</label>
+                  <textarea
+                    rows={3}
+                    value={form.boostingDevMessage}
+                    onChange={(e) => setForm({ ...form, boostingDevMessage: e.target.value })}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20"
+                  />
+                </div>
               </div>
             </div>
           </div>
