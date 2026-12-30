@@ -3,7 +3,7 @@ import { AdminPage } from './components/AdminPage';
 import { AuthView } from './components/AuthView';
 import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
 import { LandingPage } from './components/LandingPage';
-import { LegalModal } from './components/LegalModal';
+import { LegalPage } from './components/LegalPage';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { SeasonalOverlay } from './components/SeasonalEffects';
 import { ToastContainer } from './components/ToastContainer';
@@ -53,12 +53,16 @@ class AppErrorBoundary extends Component<
   }
 }
 
-type AppView = 'landing' | 'auth' | 'workspace' | 'admin';
+type AppView = 'landing' | 'auth' | 'workspace' | 'admin' | 'terms' | 'privacy';
 
 function readInitialView(): AppView {
   try {
+    const pathname = window.location.pathname.toLowerCase();
+    if (pathname === '/terms' || pathname === '/terms-of-service') return 'terms';
+    if (pathname === '/privacy' || pathname === '/privacy-policy') return 'privacy';
     const params = new URLSearchParams(window.location.search);
     const urlView = (params.get('view') || '').trim();
+    if (urlView === 'terms' || urlView === 'privacy') return urlView;
     if (params.get('paymonetra_ref') || params.get('tab')) return 'workspace';
     if (params.get('adminTab')) return 'admin';
     if (urlView === 'workspace' || urlView === 'admin' || urlView === 'auth' || urlView === 'landing') {
@@ -75,10 +79,35 @@ function readInitialView(): AppView {
 }
 
 function AppRouter() {
-  const { user, authLoading, catalog, catalogLoading, impersonatingFromAdmin, exitImpersonation } = useApp();
+  const {
+    user,
+    authLoading,
+    catalog,
+    catalogLoading,
+    impersonatingFromAdmin,
+    exitImpersonation,
+    legalModalTab,
+    closeLegal,
+  } = useApp();
   const [view, setView] = useState<AppView>(() => readInitialView());
+  const [returnView, setReturnView] = useState<AppView>('landing');
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [previewMaintenance, setPreviewMaintenance] = useState(false);
+
+  // Redirect any openLegal('terms' | 'privacy') call directly to the dedicated full LegalPage
+  useEffect(() => {
+    if (!legalModalTab) return;
+    if (view !== 'terms' && view !== 'privacy') {
+      setReturnView(view);
+    }
+    setView(legalModalTab);
+    closeLegal();
+    try {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  }, [legalModalTab, view, closeLegal]);
 
   useEffect(() => {
     try {
@@ -224,7 +253,10 @@ function AppRouter() {
   }
 
   const showMaintenanceScreen =
-    (isMaintenanceLocked || (user?.role === 'admin' && previewMaintenance)) && view !== 'auth';
+    (isMaintenanceLocked || (user?.role === 'admin' && previewMaintenance)) &&
+    view !== 'auth' &&
+    view !== 'terms' &&
+    view !== 'privacy';
 
   const handleReturnToOverwatch = async () => {
     if (impersonatingFromAdmin) {
@@ -235,7 +267,32 @@ function AppRouter() {
 
   return (
     <>
-      {showMaintenanceScreen ? (
+      {view === 'terms' || view === 'privacy' ? (
+        <LegalPage
+          activeTab={view}
+          onSwitchTab={(next) => {
+            setView(next);
+            try {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            } catch {
+              window.scrollTo(0, 0);
+            }
+          }}
+          onBack={() => {
+            const target =
+              returnView === 'workspace' && user
+                ? 'workspace'
+                : returnView === 'admin' && user?.role === 'admin'
+                  ? 'admin'
+                  : returnView === 'auth'
+                    ? 'auth'
+                    : user
+                      ? 'workspace'
+                      : 'landing';
+            setView(target);
+          }}
+        />
+      ) : showMaintenanceScreen ? (
         <MaintenanceScreen
           isPreview={user?.role === 'admin' && previewMaintenance}
           onExitPreview={() => setPreviewMaintenance(false)}
@@ -296,9 +353,10 @@ function AppRouter() {
           onPreviewMaintenance={() => setPreviewMaintenance(true)}
         />
       )}
-      {!showMaintenanceScreen && <SeasonalOverlay />}
-      {view !== 'admin' && !showMaintenanceScreen && <FloatingWhatsAppButton />}
-      <LegalModal />
+      {!showMaintenanceScreen && view !== 'terms' && view !== 'privacy' && <SeasonalOverlay />}
+      {view !== 'admin' && view !== 'terms' && view !== 'privacy' && !showMaintenanceScreen && (
+        <FloatingWhatsAppButton />
+      )}
       <ToastContainer />
     </>
   );

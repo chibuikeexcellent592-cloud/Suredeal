@@ -56,6 +56,10 @@ const FEATURE_META: Record<
     label: 'Overview Console',
     description: 'High-level platform snapshot & alerts',
   },
+  toolbox: {
+    label: 'Admin Tools',
+    description: 'Live health checks, quick lookup, sync guides & safe exports',
+  },
   power_suite: {
     label: 'Power Suite (100+ Tools)',
     description: 'Searchable control center, bulk price/stock & platform guardrails',

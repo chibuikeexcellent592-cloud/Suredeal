@@ -46,9 +46,16 @@ interface CachedMarketplace {
   at: number;
   categories: MarketplaceCategory[];
   listings: MarketplaceListing[];
+  vault?: VaultItem[];
 }
 
+// Module-level memory cache keeps full products, logos & inline photos instant across tab switches
+let memoryMarketplaceCache: CachedMarketplace | null = null;
+
 function readMarketplaceCache(): CachedMarketplace | null {
+  if (memoryMarketplaceCache && memoryMarketplaceCache.listings.length > 0) {
+    return memoryMarketplaceCache;
+  }
   try {
     const raw = localStorage.getItem(MP_CACHE_KEY);
     if (!raw) return null;
@@ -65,7 +72,14 @@ function readMarketplaceCache(): CachedMarketplace | null {
 export function writeMarketplaceCache(
   categories: MarketplaceCategory[],
   listings: MarketplaceListing[],
+  vault?: VaultItem[],
 ) {
+  memoryMarketplaceCache = {
+    at: Date.now(),
+    categories,
+    listings,
+    vault: vault ?? memoryMarketplaceCache?.vault,
+  };
   try {
     localStorage.setItem(
       MP_CACHE_KEY,
@@ -87,6 +101,23 @@ export function writeMarketplaceCache(
       // Ignore if storage is disabled or still full
     }
   }
+}
+
+function mergeWithCatalogMedia(
+  cached: MarketplaceListing[],
+  catalogItems: MarketplaceListing[],
+): MarketplaceListing[] {
+  if (!catalogItems.length) return cached;
+  const byId = new Map(catalogItems.map((c) => [c.id, c]));
+  return cached.map((item) => {
+    const fresh = byId.get(item.id);
+    if (!fresh) return item;
+    return {
+      ...item,
+      imageUrl: item.imageUrl || fresh.imageUrl || '',
+      logoUrl: item.logoUrl || fresh.logoUrl || '',
+    };
+  });
 }
 
 function ProductCoverBanner({
@@ -239,26 +270,33 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
   const [categories, setCategories] = useState<MarketplaceCategory[]>(() =>
     initialCache?.categories?.length ? initialCache.categories : catalogCategories,
   );
-  const [listings, setListings] = useState<MarketplaceListing[]>(() =>
-    initialCache?.listings?.length ? initialCache.listings : catalogListings,
-  );
-  const [vault, setVault] = useState<VaultItem[]>([]);
+  const [listings, setListings] = useState<MarketplaceListing[]>(() => {
+    if (initialCache?.listings?.length) {
+      return mergeWithCatalogMedia(initialCache.listings, catalogListings);
+    }
+    return catalogListings;
+  });
+  const [vault, setVault] = useState<VaultItem[]>(() => initialCache?.vault || []);
   const [loadingInitial, setLoadingInitial] = useState<boolean>(
     () =>
       !(initialCache && initialCache.listings.length > 0) &&
       catalogListings.length === 0,
   );
 
-  // Sync instantly from public catalog if it arrives before /api/marketplace/listings
+  // Sync instantly from public catalog and restore any stripped images
   useEffect(() => {
     if (catalogCategories.length > 0 && categories.length === 0) {
       setCategories(catalogCategories);
     }
-    if (catalogListings.length > 0 && listings.length === 0) {
-      setListings(catalogListings);
-      setLoadingInitial(false);
+    if (catalogListings.length > 0) {
+      if (listings.length === 0) {
+        setListings(catalogListings);
+        setLoadingInitial(false);
+      } else if (listings.some((l) => !l.imageUrl || !l.logoUrl)) {
+        setListings((prev) => mergeWithCatalogMedia(prev, catalogListings));
+      }
     }
-  }, [catalogCategories, catalogListings, categories.length, listings.length]);
+  }, [catalogCategories, catalogListings, categories.length, listings]);
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedChip, setSelectedChip] = useState<string>('All');
@@ -307,7 +345,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
       setCategories(res.categories);
       setListings(res.listings);
       setVault(res.vault);
-      writeMarketplaceCache(res.categories, res.listings);
+      writeMarketplaceCache(res.categories, res.listings, res.vault);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load marketplace', 'error');
     } finally {
@@ -909,7 +947,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search for products or categories..."
+                  placeholder={getSectionCopy(catalog?.settings, 'marketplaceSearchPlaceholder')}
                   className="flex-1 min-w-0 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
                 />
                 {search && (
@@ -1116,7 +1154,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
 
                   {/* Responsive 3× Product Card Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                    {items.map((item, idx) => {
+                    {items.map((item) => {
                       const flash = applyFlashSaleDiscount(item.price, catalog?.settings, 'marketplace');
                       return (
                       <article
@@ -1130,7 +1168,7 @@ export function MarketplacePanel({ onOpenOrders }: MarketplacePanelProps) {
                           title={item.title}
                           imageUrl={item.imageUrl}
                           variant="medium"
-                          priority={idx < 9}
+                          priority
                           popularTag={
                             catalog?.settings?.showPopularBadges !== false
                               ? item.popularTag
@@ -1919,6 +1957,7 @@ export function CustomSectionPanel({ sectionId }: { sectionId: string }) {
                         title={prod.title}
                         imageUrl={prod.imageUrl}
                         variant="medium"
+                        priority
                       />
                       <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
                         <div>

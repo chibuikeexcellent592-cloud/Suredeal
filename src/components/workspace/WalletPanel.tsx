@@ -697,10 +697,10 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
             <>
               <div className="space-y-0.5 px-1">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Wallet Funding Accounts
+                  {getSectionCopy(catalog?.settings, 'walletAutoFundingTitle', { site: siteName, symbol })}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Transfer money to the account details on the card below to fund your {siteName} wallet.
+                  {getSectionCopy(catalog?.settings, 'walletAutoFundingSubtitle', { site: siteName, symbol })}
                 </p>
               </div>
 
@@ -916,7 +916,7 @@ export function WalletPanel({ onViewHistory }: WalletPanelProps) {
                   <div className="relative flex items-start justify-between gap-2">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                        Wallet Funding · Manual Transfer
+                        {getSectionCopy(catalog?.settings, 'walletManualCardTitle', { site: siteName, symbol })}
                       </p>
                       <p className="font-display text-lg font-extrabold tracking-tight leading-tight mt-0.5">
                         {bankDetails.bankName}

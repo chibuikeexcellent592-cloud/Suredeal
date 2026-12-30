@@ -669,7 +669,7 @@ export function OverviewPanel({ onNavigate }: OverviewPanelProps) {
           ) : !data || data.recentTransactions.length === 0 ? (
             <div className="py-10 text-center">
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                No transactions yet. Fund your wallet via {catalog?.settings?.bankName || 'Moniepoint'} to begin.
+                No transactions yet. Fund your wallet using your personal Payrep MFB account or bank transfer to begin.
               </p>
               <button
                 type="button"

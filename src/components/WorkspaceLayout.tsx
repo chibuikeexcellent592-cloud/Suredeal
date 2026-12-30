@@ -180,7 +180,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
     return () => window.clearTimeout(timer);
   }, [user?.id]);
 
-  // Quietly prefetch marketplace catalog & warm cover/logo image cache for instant opening
+  // Quietly prefetch marketplace catalog & warm ALL cover/logo image caches for instant opening
   useEffect(() => {
     const uid = user?.id;
     if (!uid || mpPrefetchedForRef.current === uid) return;
@@ -192,11 +192,14 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
       }>('/api/marketplace/listings')
         .then((res) => {
           writeMarketplaceCache(res.categories, res.listings);
-          // Warm browser cache for visible covers & logos so Marketplace opens instantly
           const preloadUrls = new Set<string>();
-          for (const item of res.listings.slice(0, 12)) {
-            if (item.imageUrl) preloadUrls.add(resolveApiUrl(item.imageUrl));
-            if (item.logoUrl) preloadUrls.add(resolveApiUrl(item.logoUrl));
+          for (const item of res.listings) {
+            if (item.imageUrl) {
+              preloadUrls.add(item.imageUrl.startsWith('data:') ? item.imageUrl : resolveApiUrl(item.imageUrl));
+            }
+            if (item.logoUrl) {
+              preloadUrls.add(item.logoUrl.startsWith('data:') ? item.logoUrl : resolveApiUrl(item.logoUrl));
+            }
           }
           preloadUrls.forEach((url) => {
             if (!url) return;
@@ -206,7 +209,7 @@ export function WorkspaceLayout({ onBackHome, onOpenAdmin }: WorkspaceLayoutProp
           });
         })
         .catch(() => {});
-    }, 150);
+    }, 50);
     return () => window.clearTimeout(timer);
   }, [user?.id]);
   const [mobileOpen, setMobileOpen] = useState(false);

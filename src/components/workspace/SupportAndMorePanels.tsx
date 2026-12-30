@@ -291,7 +291,7 @@ export function SupportPanel() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [subject, setSubject] = useState('');
-  const [category, setCategory] = useState('Moniepoint Funding');
+  const [category, setCategory] = useState('Wallet Funding (Payrep / Transfer)');
   const [priority, setPriority] = useState<'normal' | 'high' | 'urgent'>('normal');
   const [message, setMessage] = useState('');
   const [replyText, setReplyText] = useState('');
@@ -705,10 +705,10 @@ export function SupportPanel() {
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
               >
-                <option>Moniepoint Funding</option>
-                <option>SMS Verification</option>
-                <option>Social Boosting</option>
+                <option>Wallet Funding (Payrep / Transfer)</option>
+                <option>Buy Number / OTP</option>
                 <option>Marketplace / Vault</option>
+                <option>Social Boosting</option>
                 <option>Account &amp; General</option>
               </select>
             </div>

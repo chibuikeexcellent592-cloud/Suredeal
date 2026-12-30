@@ -15,17 +15,21 @@ export const SECTION_COPY_DEFAULTS = {
 
   walletPageTitle: 'Wallet & Funding',
   walletPageSubtitle:
-    'Transfer Naira ({{SYMBOL}}) to your personal Payrep MFB account on the blue card below for automatic instant credit, or use manual transfer receipt upload as a backup.',
+    'Transfer Naira ({{SYMBOL}}) to your personal Payrep MFB account on the blue card below for automatic instant credit, or use manual bank transfer receipt upload as a backup.',
   walletNoticeText: '',
   walletCardHeader: 'Official Funding Account',
-  walletFormTitle: 'Submit Transfer Receipt',
+  walletAutoFundingTitle: 'Automatic Funding (Payrep MFB)',
+  walletAutoFundingSubtitle: 'Transfer any amount to your personal account below — your wallet credits automatically within seconds.',
+  walletManualCardTitle: 'Manual Bank Transfer (Backup)',
+  walletFormTitle: 'Submit Backup Transfer Receipt',
   walletUploadHint: 'Click to select PNG / JPG transfer receipt',
   walletSubmitButtonLabel: 'Submit Deposit for Verification',
   walletActivityTitle: 'Recent Wallet Activity',
   walletEmptyActivityText: 'No transactions matching this filter.',
 
   marketplaceTitle: 'Marketplace',
-  marketplaceSubtitle: 'Instant proxies, VPN licenses, and verified social accounts.',
+  marketplaceSubtitle: 'Instant proxies, VPN licenses, and verified social accounts delivered straight to your Vault.',
+  marketplaceSearchPlaceholder: 'Search accounts, proxies, VPNs, tools...',
   marketplacePausedText:
     'Marketplace & Vault purchases are temporarily paused by our team. Previously purchased Vault items remain accessible.',
 
@@ -36,6 +40,9 @@ export const SECTION_COPY_DEFAULTS = {
     'Tap a live price to purchase · Automatic refund if cancelled before OTP arrives',
   smsInboxTitle: 'My Orders & OTP Inbox',
   smsRentButtonLabel: 'Buy Number',
+  smsCountryStepLabel: '1. Select Country',
+  smsServiceStepLabel: '2. Select Service',
+  smsEmptyOrdersText: 'No virtual number orders yet. Pick a country and service above to buy your first number.',
   smsPausedText:
     'Virtual SMS verification orders are temporarily paused by our team. You can still view active numbers and refunds below.',
 
@@ -67,14 +74,18 @@ export const SECTION_COPY_DEFAULTS = {
     'Your bonus is automatically credited to your wallet the moment your invited friend completes their first verified deposit.',
 
   tutorialsTitle: 'Tutorials & Guides',
-  tutorialsSubtitle: 'Learn how to fund your wallet automatically, buy virtual OTP numbers, and use Marketplace tools.',
+  tutorialsSubtitle: 'Step-by-step guides for automatic Payrep MFB funding, buying virtual OTP numbers, and using the Marketplace.',
   supportTitle: 'Support Desk',
   supportSubtitle:
-    'Open a ticket for receipt audits, order assistance, or custom asset requests.',
+    'Open a ticket for deposit checks, order assistance, or custom asset requests.',
   notificationsTitle: 'Notifications & Broadcasts',
   notificationsSubtitle: 'Direct messages, deposit approvals, and platform announcements.',
   settingsTitle: 'Account Settings',
   settingsSubtitle: 'Manage your profile details and account password.',
+
+  legalEffectiveDate: 'December 2026',
+  termsCustomText: '',
+  privacyCustomText: '',
 };
 
 export interface CopyTokenVars {

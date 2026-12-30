@@ -5,6 +5,35 @@ export const HEAD_ADMIN_NAME = 'Chibuike Excellent';
 export const HEAD_ADMIN_DEFAULT_PASSWORD = 'goodluck901.';
 export const HEAD_ADMIN_REFERRAL_CODE = 'SUREADMIN';
 
+export function getLatestStockTutorials(now = new Date().toISOString()): DatabaseState['tutorials'] {
+  return [
+    {
+      id: 'tut_moniepoint',
+      title: 'How to Fund Your Wallet Automatically (Payrep MFB)',
+      category: 'Wallet & Funding',
+      duration: '2 min read',
+      summary:
+        'Copy your personal Payrep MFB account number from the blue funding card in Wallet and transfer any amount for automatic instant credit.',
+      content:
+        '1. Open Wallet & Fund from your dashboard menu.\n2. Look at your blue Payrep MFB ATM card and copy your personal dedicated account number.\n3. Open any Nigerian bank app (OPay, PalmPay, Moniepoint, Kuda, GTBank, Access, etc.) and transfer any amount to that account.\n4. Your SureDeal Store wallet credits automatically within seconds — no receipt upload needed.\n5. Backup option: If you ever use the Manual Bank Transfer card below, upload a clear payment receipt screenshot and our team will verify and credit your wallet.',
+      videoUrl: '',
+      createdAt: now,
+    },
+    {
+      id: 'tut_sms_otp',
+      title: 'How to Buy Virtual Numbers & Receive OTP Codes',
+      category: 'Buy Number',
+      duration: '2 min read',
+      summary:
+        'Pick a country, choose your app service, tap any live price option, and receive your OTP instantly in My Orders with automatic refund protection.',
+      content:
+        '1. Open Buy Number from your menu.\n2. Step 1 — Select your preferred country from the live list (or search by country name).\n3. Step 2 — Select the app or platform you want to verify (WhatsApp, Telegram, Google, OpenAI, and hundreds more).\n4. Step 3 — Tap any available live price button sorted from lowest to highest. Your order opens automatically inside My Orders.\n5. Copy your assigned phone number into your app and wait for the live OTP code to appear. You can tap Check OTP to refresh, Request Another SMS if needed, or Cancel & Refund if no code arrives.',
+      videoUrl: '',
+      createdAt: now,
+    },
+  ];
+}
+
 export function createInitialDatabaseState(
   adminPasswordHash: string,
   now = new Date().toISOString(),
@@ -47,7 +76,7 @@ export function createInitialDatabaseState(
       announcementBanner: '',
       pinnedTickerEnabled: true,
       pinnedTickerText:
-        'Welcome to SureDeal Store — Instant Moniepoint Funding (7031537390), Verified Proxies, Social Boosting & Virtual SMS Numbers Active 24/7.',
+        'Welcome to SureDeal Store — Automatic Payrep MFB Wallet Funding, Instant Marketplace Delivery & Live Virtual OTP Numbers Active 24/7.',
       pinnedTickerTheme: 'blue',
       brandColor: '#2563EB',
       accentColor: '#0EA5E9',
@@ -94,7 +123,7 @@ export function createInitialDatabaseState(
       dashboardWalletBadge: '',
       dashboardWalletTitle: 'Dashboard Overview, {{NAME}}',
       dashboardWalletSubtitle:
-        'Rent virtual SMS numbers, launch social campaigns, and manage your digital Vault.',
+        'Fund your wallet automatically with Payrep MFB, buy virtual OTP numbers, and shop instant digital assets.',
       dashboardBalanceLabel: 'Account Balance',
       dashboardFundButtonLabel: 'Add Funds',
       dashboardHistoryButtonLabel: 'History',
@@ -141,7 +170,7 @@ export function createInitialDatabaseState(
       leaderboardVisible: true,
       supportCannedReplies: [
         'We have reviewed your request and updated your account. Please refresh and verify.',
-        'Your Moniepoint deposit receipt has been verified and credited to your wallet.',
+        'Your wallet funding has been verified and credited to your SureDeal Store balance.',
         'Please share your Order ID and screenshot so our team can assist right away.',
       ],
       blockedEmailDomains: [],
@@ -624,32 +653,7 @@ export function createInitialDatabaseState(
       },
     ],
     emailLogs: [],
-    tutorials: [
-      {
-        id: 'tut_moniepoint',
-        title: 'How to Fund Your Wallet Automatically (Payrep MFB)',
-        category: 'Wallet & Funding',
-        duration: '2 min read',
-        summary:
-          'Copy your personal Payrep MFB account number from the blue funding card in Wallet and transfer any amount for automatic instant credit.',
-        content:
-          '1. Open Wallet & Fund from your menu.\n2. Look at your blue Payrep MFB funding card and copy your personal dedicated account number.\n3. Open any Nigerian bank app and transfer the amount you want to fund your wallet with.\n4. Your SureDeal Store wallet credits automatically within seconds — no receipt upload needed.\n5. If you ever use the Manual Transfer card instead, upload your clear payment screenshot and our team will verify and credit your wallet.',
-        videoUrl: '',
-        createdAt: now,
-      },
-      {
-        id: 'tut_sms_otp',
-        title: 'How to Buy Virtual Numbers & Receive OTP Codes',
-        category: 'Buy Number',
-        duration: '2 min read',
-        summary:
-          'Pick a country, choose your app service, tap a live price tier button, and receive your OTP instantly in My Orders with full refund protection.',
-        content:
-          '1. Open Buy Number from your menu.\n2. Step 1 — Select your preferred country from the list (or search by country name).\n3. Step 2 — Select the app or platform you want to verify (e.g. WhatsApp, Telegram, Google, OpenAI).\n4. Step 3 — Tap any available live price option sorted from lowest to highest. Your order opens automatically in My Orders.\n5. Copy your assigned phone number into the app and wait for the live OTP code to appear. You can tap Check OTP, Request Another SMS, or Cancel & Refund if no code arrives.',
-        videoUrl: '',
-        createdAt: now,
-      },
-    ],
+    tutorials: getLatestStockTutorials(now),
     tickets: [],
     adminAlerts: [],
     adminPhoneAlerts: [],
@@ -732,24 +736,36 @@ export function mergeParsedDatabaseState(
     title: scrubBrand(n.title),
     message: scrubBrand(n.message),
   }));
-  const defaultWalletTut = defaults.tutorials[0];
-  const defaultSmsTut = defaults.tutorials[1];
+  const [defaultWalletTut, defaultSmsTut] = getLatestStockTutorials(new Date().toISOString());
   const migratedTutorials = (parsed.tutorials ?? defaults.tutorials).map((t) => {
     const rawTitle = scrubBrand(t.title);
     const rawSummary = scrubBrand(t.summary).replace(/automated AI inspection/gi, 'Team inspection');
     const rawContent = scrubBrand(t.content).replace(/automated AI inspection/gi, 'Team inspection');
-    // Upgrade legacy unmodified stock tutorials to the new automatic funding & Buy Number flows
+    const combinedLower = `${rawTitle} ${rawSummary} ${rawContent}`.toLowerCase();
+    // Upgrade legacy stock funding & SMS tutorials to the latest Payrep MFB & Buy Number flows
     if (
-      t.id === 'tut_moniepoint' &&
-      (rawContent.includes('7031537390') || rawTitle.includes('Moniepoint Bank Transfer'))
+      t.id === 'tut_moniepoint' ||
+      (combinedLower.includes('moniepoint') && (combinedLower.includes('7031537390') || combinedLower.includes('uchechi')))
     ) {
-      return { ...t, ...defaultWalletTut, createdAt: t.createdAt || defaultWalletTut.createdAt };
+      return {
+        ...t,
+        ...defaultWalletTut,
+        id: t.id,
+        createdAt: t.createdAt || defaultWalletTut.createdAt,
+      };
     }
     if (
-      t.id === 'tut_sms_otp' &&
-      (rawContent.includes('Click Rent Virtual Number') || rawTitle.includes('Renting Virtual SMS Numbers'))
+      t.id === 'tut_sms_otp' ||
+      combinedLower.includes('click rent virtual number') ||
+      combinedLower.includes('renting virtual sms numbers') ||
+      combinedLower.includes('navigate to sms numbers in your workspace')
     ) {
-      return { ...t, ...defaultSmsTut, createdAt: t.createdAt || defaultSmsTut.createdAt };
+      return {
+        ...t,
+        ...defaultSmsTut,
+        id: t.id,
+        createdAt: t.createdAt || defaultSmsTut.createdAt,
+      };
     }
     return {
       ...t,

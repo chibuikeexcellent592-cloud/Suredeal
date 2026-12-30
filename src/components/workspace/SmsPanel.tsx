@@ -710,7 +710,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs transition-all">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                1. Select country
+                {getSectionCopy(catalog?.settings, 'smsCountryStepLabel')}
               </h2>
               {providerConfigured && providerCountries.length > 0 && !selectedCountry && (
                 <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
@@ -861,7 +861,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs transition-all">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                  2. Select service
+                  {getSectionCopy(catalog?.settings, 'smsServiceStepLabel')}
                 </h2>
                 {providerConfigured && providerServices.length > 0 && !selectedService && (
                   <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
@@ -1190,7 +1190,7 @@ export function SmsPanel({ onFundWallet }: SmsPanelProps) {
           {orders.length === 0 ? (
             <div className="py-12 text-center space-y-3">
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                No virtual numbers rented yet. Switch to Buy Number to get started.
+                {getSectionCopy(catalog?.settings, 'smsEmptyOrdersText')}
               </p>
               <button
                 type="button"

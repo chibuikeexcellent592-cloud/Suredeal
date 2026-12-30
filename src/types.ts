@@ -42,6 +42,7 @@ export type AdminFeatureTab =
   | 'tutorials'
   | 'support'
   | 'audit'
+  | 'toolbox'
   | 'settings'
   | 'team';
 
@@ -317,10 +318,14 @@ export interface PlatformSettings {
   walletSubmitButtonLabel?: string;
   walletActivityTitle?: string;
   walletEmptyActivityText?: string;
+  walletAutoFundingTitle?: string;
+  walletAutoFundingSubtitle?: string;
+  walletManualCardTitle?: string;
 
   marketplaceTitle?: string;
   marketplaceSubtitle?: string;
   marketplacePausedText?: string;
+  marketplaceSearchPlaceholder?: string;
 
   smsTitle?: string;
   smsSubtitle?: string;
@@ -328,6 +333,9 @@ export interface PlatformSettings {
   smsInboxTitle?: string;
   smsRentButtonLabel?: string;
   smsPausedText?: string;
+  smsCountryStepLabel?: string;
+  smsServiceStepLabel?: string;
+  smsEmptyOrdersText?: string;
 
   boostingTitle?: string;
   boostingSubtitle?: string;
@@ -357,6 +365,11 @@ export interface PlatformSettings {
   notificationsSubtitle?: string;
   settingsTitle?: string;
   settingsSubtitle?: string;
+
+  // Dedicated Legal Pages (Terms of Service & Privacy Policy)
+  legalEffectiveDate?: string;
+  termsCustomText?: string;
+  privacyCustomText?: string;
 }
 
 export interface MaintenanceStatusResponse {

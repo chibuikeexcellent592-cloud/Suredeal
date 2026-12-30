@@ -1,6 +1,7 @@
 import type { DatabaseState, StoredUser } from '../shared/dbTypes.ts';
 import {
   createInitialDatabaseState,
+  getLatestStockTutorials,
   HEAD_ADMIN_DEFAULT_PASSWORD,
   HEAD_ADMIN_EMAIL,
   HEAD_ADMIN_NAME,
@@ -7807,6 +7808,24 @@ export class SureDealStoreDO {
           return okJson({ tutorial }, 201);
         }
 
+        if (method === 'POST' && pathname === '/api/admin/tutorials/sync-latest') {
+          const scopeErr = this.requireAdminScope(currentUser, request, 'tutorials', 'settings');
+          if (scopeErr) return scopeErr;
+          const latest = getLatestStockTutorials(new Date().toISOString());
+          const updatedIds: string[] = [];
+          for (const guide of latest) {
+            const idx = db.tutorials.findIndex((t) => t.id === guide.id);
+            if (idx >= 0) {
+              db.tutorials[idx] = { ...db.tutorials[idx], ...guide, id: db.tutorials[idx].id };
+            } else {
+              db.tutorials.unshift(guide);
+            }
+            updatedIds.push(guide.id);
+          }
+          this.persistKeys('tutorials');
+          return okJson({ ok: true, tutorials: db.tutorials, updatedIds });
+        }
+
         const tutDelMatch = pathname.match(/^\/api\/admin\/tutorials\/([^/]+)$/);
         if (method === 'PATCH' && tutDelMatch) {
           const scopeErr = this.requireAdminScope(currentUser, request, 'tutorials');
@@ -7897,9 +7916,13 @@ export class SureDealStoreDO {
               'walletSubmitButtonLabel',
               'walletActivityTitle',
               'walletEmptyActivityText',
+              'walletAutoFundingTitle',
+              'walletAutoFundingSubtitle',
+              'walletManualCardTitle',
               'marketplaceTitle',
               'marketplaceSubtitle',
               'marketplacePausedText',
+              'marketplaceSearchPlaceholder',
               'defaultBuyWarning',
               'defaultBuyWarningLevel',
               'smsTitle',
@@ -7907,6 +7930,9 @@ export class SureDealStoreDO {
               'smsSessionNote',
               'smsInboxTitle',
               'smsRentButtonLabel',
+              'smsCountryStepLabel',
+              'smsServiceStepLabel',
+              'smsEmptyOrdersText',
               'smsPausedText',
               'boostingTitle',
               'boostingSubtitle',
@@ -7932,6 +7958,9 @@ export class SureDealStoreDO {
               'notificationsSubtitle',
               'settingsTitle',
               'settingsSubtitle',
+              'legalEffectiveDate',
+              'termsCustomText',
+              'privacyCustomText',
             ];
             const tabWhitelists: Record<string, Set<string>> = {
               revenue: new Set([
@@ -8691,14 +8720,21 @@ export class SureDealStoreDO {
             'walletSubmitButtonLabel',
             'walletActivityTitle',
             'walletEmptyActivityText',
+            'walletAutoFundingTitle',
+            'walletAutoFundingSubtitle',
+            'walletManualCardTitle',
             'marketplaceTitle',
             'marketplaceSubtitle',
             'marketplacePausedText',
+            'marketplaceSearchPlaceholder',
             'smsTitle',
             'smsSubtitle',
             'smsSessionNote',
             'smsInboxTitle',
             'smsRentButtonLabel',
+            'smsCountryStepLabel',
+            'smsServiceStepLabel',
+            'smsEmptyOrdersText',
             'smsPausedText',
             'boostingTitle',
             'boostingSubtitle',
@@ -8724,6 +8760,9 @@ export class SureDealStoreDO {
             'notificationsSubtitle',
             'settingsTitle',
             'settingsSubtitle',
+            'legalEffectiveDate',
+            'termsCustomText',
+            'privacyCustomText',
           ] as const;
           for (const key of sectionCopyKeys) {
             if (typeof body[key] === 'string') {

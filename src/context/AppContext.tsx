@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ApiError, apiFetch, getStoredToken, setStoredToken } from '../lib/api';
+import { ApiError, apiFetch, getStoredToken, resolveApiUrl, setStoredToken } from '../lib/api';
 import {
   applyCachedPalette,
   applyWebsitePalette,
@@ -88,6 +88,36 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 const THEME_KEY = 'suredeal_theme';
 const PUBLIC_CATALOG_CACHE_KEY = 'suredeal_public_catalog_cache_v1';
 
+const preloadedImageUrls = new Set<string>();
+
+export function preloadCatalogImages(data: PublicCatalogResponse | null): void {
+  if (typeof window === 'undefined' || !data) return;
+  const urls: string[] = [];
+  for (const item of data.marketplaceListings || []) {
+    if (item.imageUrl) urls.push(item.imageUrl);
+    if (item.logoUrl) urls.push(item.logoUrl);
+  }
+  for (const sec of data.customSections || []) {
+    for (const prod of sec.products || []) {
+      if (prod.imageUrl) urls.push(prod.imageUrl);
+      if (prod.logoUrl) urls.push(prod.logoUrl);
+    }
+  }
+  for (const banner of data.settings?.dashboardBanners || []) {
+    if (banner.imageUrl) urls.push(banner.imageUrl);
+  }
+  if (data.settings?.siteLogoUrl) urls.push(data.settings.siteLogoUrl);
+
+  for (const raw of urls) {
+    const resolved = raw.startsWith('data:') ? raw : resolveApiUrl(raw);
+    if (!resolved || preloadedImageUrls.has(resolved)) continue;
+    preloadedImageUrls.add(resolved);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = resolved;
+  }
+}
+
 function readCachedCatalog(): PublicCatalogResponse | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -97,6 +127,7 @@ function readCachedCatalog(): PublicCatalogResponse | null {
     if (parsed && typeof parsed === 'object' && parsed.settings && typeof parsed.settings === 'object') {
       applyWebsitePalette(parsed.settings);
       setCachedSiteLogo(parsed.settings.siteLogoUrl || '');
+      preloadCatalogImages(parsed);
       return parsed;
     }
   } catch {
@@ -215,6 +246,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyWebsitePalette(data.settings);
         setCachedSiteLogo(data.settings.siteLogoUrl || '');
         writeCachedCatalog(data);
+        preloadCatalogImages(data);
       }
     } catch (err) {
       console.error('Failed to load catalog:', err);

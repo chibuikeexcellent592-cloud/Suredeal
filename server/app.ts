@@ -81,7 +81,7 @@ import {
   verifyPassword,
   type StoredUser,
 } from './store.ts';
-import { HEAD_ADMIN_EMAIL } from '../shared/initialData.ts';
+import { getLatestStockTutorials, HEAD_ADMIN_EMAIL } from '../shared/initialData.ts';
 import { applyFlashSaleDiscount } from '../shared/pricing.ts';
 import type {
   AdminFeatureTab,
@@ -7177,6 +7177,22 @@ export function createApiApp(): express.Express {
     res.status(201).json({ tutorial });
   });
 
+  app.post('/api/admin/tutorials/sync-latest', requireAuth, requireAdminScope('tutorials', 'settings'), (_req, res) => {
+    const latest = getLatestStockTutorials(new Date().toISOString());
+    const updatedIds: string[] = [];
+    for (const guide of latest) {
+      const idx = store.db.tutorials.findIndex((t) => t.id === guide.id);
+      if (idx >= 0) {
+        store.db.tutorials[idx] = { ...store.db.tutorials[idx], ...guide, id: store.db.tutorials[idx].id };
+      } else {
+        store.db.tutorials.unshift(guide);
+      }
+      updatedIds.push(guide.id);
+    }
+    store.save();
+    res.json({ ok: true, tutorials: store.db.tutorials, updatedIds });
+  });
+
   app.patch('/api/admin/tutorials/:id', requireAuth, requireAdminScope('tutorials'), (req, res) => {
     const tutorial = store.db.tutorials.find((t) => t.id === req.params.id);
     if (!tutorial) {
@@ -7258,9 +7274,13 @@ export function createApiApp(): express.Express {
         'walletSubmitButtonLabel',
         'walletActivityTitle',
         'walletEmptyActivityText',
+        'walletAutoFundingTitle',
+        'walletAutoFundingSubtitle',
+        'walletManualCardTitle',
         'marketplaceTitle',
         'marketplaceSubtitle',
         'marketplacePausedText',
+        'marketplaceSearchPlaceholder',
         'defaultBuyWarning',
         'defaultBuyWarningLevel',
         'smsTitle',
@@ -7268,6 +7288,9 @@ export function createApiApp(): express.Express {
         'smsSessionNote',
         'smsInboxTitle',
         'smsRentButtonLabel',
+        'smsCountryStepLabel',
+        'smsServiceStepLabel',
+        'smsEmptyOrdersText',
         'smsPausedText',
         'boostingTitle',
         'boostingSubtitle',
@@ -7293,6 +7316,9 @@ export function createApiApp(): express.Express {
         'notificationsSubtitle',
         'settingsTitle',
         'settingsSubtitle',
+        'legalEffectiveDate',
+        'termsCustomText',
+        'privacyCustomText',
       ];
       const tabWhitelists: Record<string, Set<string>> = {
         revenue: new Set([
@@ -8041,14 +8067,21 @@ export function createApiApp(): express.Express {
       'walletSubmitButtonLabel',
       'walletActivityTitle',
       'walletEmptyActivityText',
+      'walletAutoFundingTitle',
+      'walletAutoFundingSubtitle',
+      'walletManualCardTitle',
       'marketplaceTitle',
       'marketplaceSubtitle',
       'marketplacePausedText',
+      'marketplaceSearchPlaceholder',
       'smsTitle',
       'smsSubtitle',
       'smsSessionNote',
       'smsInboxTitle',
       'smsRentButtonLabel',
+      'smsCountryStepLabel',
+      'smsServiceStepLabel',
+      'smsEmptyOrdersText',
       'smsPausedText',
       'boostingTitle',
       'boostingSubtitle',
@@ -8074,6 +8107,9 @@ export function createApiApp(): express.Express {
       'notificationsSubtitle',
       'settingsTitle',
       'settingsSubtitle',
+      'legalEffectiveDate',
+      'termsCustomText',
+      'privacyCustomText',
     ] as const;
     for (const key of sectionCopyKeys) {
       if (typeof body[key] === 'string') {

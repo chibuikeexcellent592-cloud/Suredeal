@@ -40,10 +40,14 @@ type CopyFormState = {
   walletSubmitButtonLabel: string;
   walletActivityTitle: string;
   walletEmptyActivityText: string;
+  walletAutoFundingTitle: string;
+  walletAutoFundingSubtitle: string;
+  walletManualCardTitle: string;
 
   marketplaceTitle: string;
   marketplaceSubtitle: string;
   marketplacePausedText: string;
+  marketplaceSearchPlaceholder: string;
   defaultBuyWarning: string;
   defaultBuyWarningLevel: 'serious' | 'info';
 
@@ -52,6 +56,9 @@ type CopyFormState = {
   smsSessionNote: string;
   smsInboxTitle: string;
   smsRentButtonLabel: string;
+  smsCountryStepLabel: string;
+  smsServiceStepLabel: string;
+  smsEmptyOrdersText: string;
   smsPausedText: string;
 
   boostingTitle: string;
@@ -82,6 +89,10 @@ type CopyFormState = {
   notificationsSubtitle: string;
   settingsTitle: string;
   settingsSubtitle: string;
+
+  legalEffectiveDate: string;
+  termsCustomText: string;
+  privacyCustomText: string;
 };
 
 type SectionGroupFilter =
@@ -91,6 +102,7 @@ type SectionGroupFilter =
   | 'marketplace'
   | 'services'
   | 'history'
+  | 'legal'
   | 'community';
 
 function buildCopyState(s: PlatformSettings): CopyFormState {
@@ -130,10 +142,26 @@ function buildCopyState(s: PlatformSettings): CopyFormState {
       s.walletEmptyActivityText,
       SECTION_COPY_DEFAULTS.walletEmptyActivityText,
     ),
+    walletAutoFundingTitle: str(
+      s.walletAutoFundingTitle,
+      SECTION_COPY_DEFAULTS.walletAutoFundingTitle,
+    ),
+    walletAutoFundingSubtitle: str(
+      s.walletAutoFundingSubtitle,
+      SECTION_COPY_DEFAULTS.walletAutoFundingSubtitle,
+    ),
+    walletManualCardTitle: str(
+      s.walletManualCardTitle,
+      SECTION_COPY_DEFAULTS.walletManualCardTitle,
+    ),
 
     marketplaceTitle: str(s.marketplaceTitle, SECTION_COPY_DEFAULTS.marketplaceTitle),
     marketplaceSubtitle: str(s.marketplaceSubtitle, SECTION_COPY_DEFAULTS.marketplaceSubtitle),
     marketplacePausedText: str(s.marketplacePausedText, SECTION_COPY_DEFAULTS.marketplacePausedText),
+    marketplaceSearchPlaceholder: str(
+      s.marketplaceSearchPlaceholder,
+      SECTION_COPY_DEFAULTS.marketplaceSearchPlaceholder,
+    ),
     defaultBuyWarning: s.defaultBuyWarning || '',
     defaultBuyWarningLevel: s.defaultBuyWarningLevel ?? 'serious',
 
@@ -142,6 +170,9 @@ function buildCopyState(s: PlatformSettings): CopyFormState {
     smsSessionNote: str(s.smsSessionNote, SECTION_COPY_DEFAULTS.smsSessionNote),
     smsInboxTitle: str(s.smsInboxTitle, SECTION_COPY_DEFAULTS.smsInboxTitle),
     smsRentButtonLabel: str(s.smsRentButtonLabel, SECTION_COPY_DEFAULTS.smsRentButtonLabel),
+    smsCountryStepLabel: str(s.smsCountryStepLabel, SECTION_COPY_DEFAULTS.smsCountryStepLabel),
+    smsServiceStepLabel: str(s.smsServiceStepLabel, SECTION_COPY_DEFAULTS.smsServiceStepLabel),
+    smsEmptyOrdersText: str(s.smsEmptyOrdersText, SECTION_COPY_DEFAULTS.smsEmptyOrdersText),
     smsPausedText: str(s.smsPausedText, SECTION_COPY_DEFAULTS.smsPausedText),
 
     boostingTitle: str(s.boostingTitle, SECTION_COPY_DEFAULTS.boostingTitle),
@@ -175,6 +206,10 @@ function buildCopyState(s: PlatformSettings): CopyFormState {
     ),
     settingsTitle: str(s.settingsTitle, SECTION_COPY_DEFAULTS.settingsTitle),
     settingsSubtitle: str(s.settingsSubtitle, SECTION_COPY_DEFAULTS.settingsSubtitle),
+
+    legalEffectiveDate: str(s.legalEffectiveDate, SECTION_COPY_DEFAULTS.legalEffectiveDate),
+    termsCustomText: s.termsCustomText || '',
+    privacyCustomText: s.privacyCustomText || '',
   };
 }
 
@@ -263,11 +298,12 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
           {(
             [
               { id: 'all', label: 'All Sections' },
-              { id: 'wallet', label: 'Wallet & Funding' },
+              { id: 'wallet', label: 'Wallet & Payrep MFB' },
               { id: 'overview', label: 'Dashboard & Notice' },
               { id: 'marketplace', label: 'Marketplace' },
-              { id: 'services', label: 'SMS & Boosting' },
+              { id: 'services', label: 'Buy Number & Boosting' },
               { id: 'history', label: 'Orders & History' },
+              { id: 'legal', label: 'Terms & Privacy Pages' },
               { id: 'community', label: 'Referrals, Support & More' },
             ] as { id: SectionGroupFilter; label: string }[]
           ).map((item) => (
@@ -397,6 +433,41 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
                 onChange={(e) => setForm({ ...form, walletActivityTitle: e.target.value })}
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
               />
+            </div>
+            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div>
+                <label className="block text-xs font-semibold mb-1 text-blue-700 dark:text-sky-400">
+                  Payrep MFB Auto-Funding Card Title
+                </label>
+                <input
+                  type="text"
+                  value={form.walletAutoFundingTitle}
+                  onChange={(e) => setForm({ ...form, walletAutoFundingTitle: e.target.value })}
+                  className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Manual Backup Card Title
+                </label>
+                <input
+                  type="text"
+                  value={form.walletManualCardTitle}
+                  onChange={(e) => setForm({ ...form, walletManualCardTitle: e.target.value })}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold mb-1 text-blue-700 dark:text-sky-400">
+                  Payrep MFB Auto-Funding Card Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={form.walletAutoFundingSubtitle}
+                  onChange={(e) => setForm({ ...form, walletAutoFundingSubtitle: e.target.value })}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20"
+                />
+              </div>
             </div>
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold mb-1">Empty Activity Text</label>
@@ -595,6 +666,17 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
             </div>
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold mb-1">
+                Marketplace Search Placeholder
+              </label>
+              <input
+                type="text"
+                value={form.marketplaceSearchPlaceholder}
+                onChange={(e) => setForm({ ...form, marketplaceSearchPlaceholder: e.target.value })}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold mb-1">
                 Marketplace Paused Notice Text
               </label>
               <input
@@ -657,6 +739,35 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Country Step Label</label>
+                  <input
+                    type="text"
+                    value={form.smsCountryStepLabel}
+                    onChange={(e) => setForm({ ...form, smsCountryStepLabel: e.target.value })}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Service Step Label</label>
+                  <input
+                    type="text"
+                    value={form.smsServiceStepLabel}
+                    onChange={(e) => setForm({ ...form, smsServiceStepLabel: e.target.value })}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Empty My Orders Text</label>
+                <input
+                  type="text"
+                  value={form.smsEmptyOrdersText}
+                  onChange={(e) => setForm({ ...form, smsEmptyOrdersText: e.target.value })}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                />
+              </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Session Refund Footer Note</label>
                 <input
@@ -667,7 +778,7 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">SMS Paused Notice</label>
+                <label className="block text-xs font-semibold mb-1">Buy Number Paused Notice</label>
                 <input
                   type="text"
                   value={form.smsPausedText}
@@ -805,6 +916,61 @@ export function AdminSectionCopyPanel({ settings, onRefresh }: AdminSectionCopyP
                 value={form.transactionsSubtitle}
                 onChange={(e) => setForm({ ...form, transactionsSubtitle: e.target.value })}
                 className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5B. DEDICATED TERMS & PRIVACY LEGAL PAGES */}
+      {showGroup('legal') && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-blue-600" />
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Terms of Service &amp; Privacy Policy Pages
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Leave custom content blank to use the built-in professional Payrep MFB / Buy Number / Marketplace legal pages. Separate paragraphs with a blank line to auto-build the Table of Contents.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4">
+            <div className="max-w-xs">
+              <label className="block text-xs font-semibold mb-1">Effective Date Label</label>
+              <input
+                type="text"
+                value={form.legalEffectiveDate}
+                onChange={(e) => setForm({ ...form, legalEffectiveDate: e.target.value })}
+                placeholder="e.g. December 2026"
+                className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Custom Terms of Service Content (Optional)
+              </label>
+              <textarea
+                rows={5}
+                value={form.termsCustomText}
+                onChange={(e) => setForm({ ...form, termsCustomText: e.target.value })}
+                placeholder={'1. Acceptance of Terms\nYour policy text here...\n\n2. Wallet Funding\nYour funding terms here...'}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Custom Privacy Policy Content (Optional)
+              </label>
+              <textarea
+                rows={5}
+                value={form.privacyCustomText}
+                onChange={(e) => setForm({ ...form, privacyCustomText: e.target.value })}
+                placeholder={'1. Information We Collect\nYour privacy policy text here...\n\n2. Data Security\nYour security practices here...'}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
               />
             </div>
           </div>

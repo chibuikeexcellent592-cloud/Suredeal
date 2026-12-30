@@ -56,6 +56,7 @@ import {
   Users,
   KeyRound,
   Wand2,
+  Wrench,
   X,
   XCircle,
   Zap,
@@ -97,6 +98,7 @@ import {
   type PowerQuickToggleKey,
 } from './admin/AdminPowerSuitePanel';
 import { AdminSectionCopyPanel } from './admin/AdminSectionCopyPanel';
+import { AdminToolboxPanel } from './admin/AdminToolboxPanel';
 import { AdminAiSectionStudio } from './admin/AdminAiSectionStudio';
 import { AdminPinnedInfoPanel } from './admin/AdminPinnedInfoPanel';
 import { AdminPopupsTextsPanel } from './admin/AdminPopupsTextsPanel';
@@ -1033,7 +1035,7 @@ export function AdminDashboard({
         (data.settings.sectionExtraTexts || []).filter((t) => t?.enabled).length,
     },
     { id: 'cms', label: 'Landing Studio', icon: Sparkles },
-    { id: 'copy', label: 'Wallet & Sections Copy', icon: FileText },
+    { id: 'copy', label: 'Section Write-Ups & Legal', icon: FileText },
     { id: 'promos', label: `Promo Codes (${data.promoCodes.length})`, icon: Tag },
   ];
 
@@ -1043,6 +1045,7 @@ export function AdminDashboard({
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
+    { id: 'toolbox', label: 'Admin Tools', icon: Wrench },
     { id: 'notifications', label: 'Broadcasts', icon: Bell },
     { id: 'tutorials', label: 'Tutorials', icon: BookOpen },
     { id: 'support', label: 'Support Desk', icon: LifeBuoy, badge: data.metrics.openTickets },
@@ -5251,6 +5254,21 @@ export function AdminDashboard({
           {/* WALLET & SECTIONS COPY */}
           {tab === 'copy' && (
             <AdminSectionCopyPanel settings={data.settings} onRefresh={loadAdmin} />
+          )}
+
+          {/* ADMIN OPERATIONS TOOLBOX */}
+          {tab === 'toolbox' && (
+            <AdminToolboxPanel
+              settings={data.settings}
+              users={data.users}
+              transactions={data.transactions}
+              smsOrders={data.smsOrders}
+              marketplaceListings={data.marketplaceListings}
+              pendingDepositsCount={data.metrics.pendingDepositsCount}
+              openTicketsCount={data.metrics.openTickets}
+              onRefresh={loadAdmin}
+              onNavigateTab={selectTab}
+            />
           )}
 
           {/* CMS, ALERTS, TUTORIALS, SUPPORT, SETTINGS */}
